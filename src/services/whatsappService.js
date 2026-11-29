@@ -23,6 +23,41 @@ class WhatsAppService {
     return this.getMode() === 'cloud_api' ? this.cloudAdapter : waQrService.adapter;
   }
 
+  async sendFormFollowup(conv, text) {
+    if (!conv?.customer_phone) return { ok: false, error: 'customer_phone_missing' };
+    if (this.getMode() !== 'cloud_api') {
+      if (!waQrService.isConnected()) return { ok: false, error: 'whatsapp_not_connected' };
+      return waQrService.adapter.send(conv, text, {});
+    }
+    const settings = storageService.getSettings().whatsapp || {};
+    const templateName = String(settings.form_followup_template_name || '').trim();
+    const language = String(settings.form_followup_template_language || '').trim();
+    if (!templateName || !language) return { ok: false, error: 'approved_template_not_configured' };
+    const phoneId = settings.phone_number_id;
+    const token = settings.access_token;
+    if (!phoneId || !token) return { ok: false, error: 'cloud_api_credentials_missing' };
+    const body = {
+      messaging_product: 'whatsapp', recipient_type: 'individual',
+      to: String(conv.customer_phone).replace(/\D/g, ''), type: 'template',
+      template: {
+        name: templateName, language: { code: language },
+        components: [{ type: 'body', parameters: [
+          { type: 'text', text: String(conv.customer_name || 'عميل').slice(0, 60) },
+          { type: 'text', text: String(text || '').slice(0, 900) }
+        ] }]
+      }
+    };
+    try {
+      const response = await axios.post(`https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneId}/messages`, body, {
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, timeout: 10000
+      });
+      return { ok: true, external_message_id: response.data?.messages?.[0]?.id || null };
+    } catch (err) {
+      console.error('[WhatsApp Cloud API] Form follow-up send failed:', err.response?.data?.error?.message || err.message);
+      return { ok: false, error: 'cloud_api_rejected_message' };
+    }
+  }
+
   async testConnection(phoneIdOverride = null, tokenOverride = null) {
     if (this.getMode() === 'qr' && !phoneIdOverride) {
       const st = waQrService.getStatus();

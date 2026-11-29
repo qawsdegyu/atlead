@@ -19,7 +19,7 @@
     editing = null; draftFields = defaultFields();
     $('forms-editor-title').textContent = tr('New customer form', 'نموذج عميل جديد');
     $('forms-title').value = tr('atlead lead qualification', 'تأهيل عميل atlead');
-    $('forms-description').value = tr('Tell us about your business and needs. After submitting, atlead AI will continue the conversation with you.', 'احكيلنا عن نشاطك واحتياجك. بعد الإرسال بكمل معك مساعد atlead مباشرةً.');
+    $('forms-description').value = tr('Tell us about your business and needs. After submitting, atlead AI will follow up with you on WhatsApp.', 'احكيلنا عن نشاطك واحتياجك. بعد الإرسال يوصلك رد مساعد atlead على WhatsApp.');
     $('forms-slug').value = '';
     drawFields();
   }

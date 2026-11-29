@@ -37,15 +37,23 @@ class FormService {
 
   publicForm(form) {
     if (!form) return null;
-    return { id: form.id, slug: form.slug, title: form.title, description: form.description || '', submit_label: form.submit_label || '', success_title: form.success_title || '', fields: form.fields, active: form.active !== false };
+    const oldArabicDescriptions = new Set([
+      'احكيلنا عن نشاطك واحتياجك، وبعد الإرسال بكمل معك مساعد atlead مباشرةً.',
+      'احكيلنا عن نشاطك واحتياجك. بعد الإرسال بكمل معك مساعد atlead مباشرةً.'
+    ]);
+    const oldEnglishDescription = 'Tell us about your business and needs. After submitting, atlead AI will continue the conversation with you.';
+    let description = form.description || '';
+    if (oldArabicDescriptions.has(description)) description = 'احكيلنا عن نشاطك واحتياجك، وبعد الإرسال يوصلك رد مساعد atlead على WhatsApp.';
+    if (description === oldEnglishDescription) description = 'Tell us about your business and needs. After submitting, atlead AI will follow up with you on WhatsApp.';
+    return { id: form.id, slug: form.slug, title: form.title, description, submit_label: form.submit_label || '', success_title: form.success_title || '', fields: form.fields, active: form.active !== false };
   }
 
   starter() {
     return {
       title: 'استفسار عن خدمات atlead',
-      description: 'احكيلنا عن نشاطك واحتياجك، وبعد الإرسال بكمل معك مساعد atlead مباشرةً.',
-      submit_label: 'أرسل المعلومات وابدأ المحادثة',
-      success_title: 'وصلت إجاباتك',
+      description: 'احكيلنا عن نشاطك واحتياجك، وبعد الإرسال يوصلك رد مساعد atlead على WhatsApp.',
+      submit_label: 'إرسال النموذج',
+      success_title: 'تم تعبئة النموذج بنجاح',
       fields: starterFields()
     };
   }
@@ -141,6 +149,9 @@ class FormService {
   async submit(slug, raw = {}) {
     const form = this.get(slug);
     if (!form) return { ok: false, status: 404, error: 'form_not_found' };
+    if (raw.whatsapp_opt_in !== true && String(raw.whatsapp_opt_in || '').toLowerCase() !== 'true') {
+      return { ok: false, status: 400, errors: { whatsapp_opt_in: true } };
+    }
     const { answers, errors } = this.validateAnswers(form, raw.answers);
     if (Object.keys(errors).length) return { ok: false, status: 400, errors };
     const name = answers.name;
@@ -159,14 +170,13 @@ class FormService {
         || await supabaseService.fetchConversationByPhone(normalizedPhone, 100);
       if (remote) existing = storageService.saveConversation(remote);
     }
-    const conversationChannel = existing?.channel || 'website';
-    const conversationExternalId = existing?.external_user_id || externalId;
+    const conversationChannel = existing?.channel || 'whatsapp';
+    const conversationExternalId = existing?.external_user_id || (conversationChannel === 'whatsapp' ? whatsappExternalId : externalId);
     let conv = existing || storageService.saveConversation({
       channel: conversationChannel, external_user_id: conversationExternalId, customer_name: name, customer_phone: normalizedPhone,
       lead_stage: 'prospect', classification: 'Warm', interest_score: 35, is_bot_active: true,
       source: 'lead_form', messages: []
     });
-    const token = Buffer.from(`${conv.id}.${crypto.randomBytes(32).toString('hex')}`).toString('base64url');
     const priorAnswers = conv.form_answers && typeof conv.form_answers === 'object' ? conv.form_answers : {};
     const priorLabels = conv.form_answer_labels && typeof conv.form_answer_labels === 'object' ? conv.form_answer_labels : {};
     const priorLabelsEn = conv.form_answer_labels_en && typeof conv.form_answer_labels_en === 'object' ? conv.form_answer_labels_en : {};
@@ -189,7 +199,7 @@ class FormService {
       form_id: form.id, form_slug: form.slug, form_title: form.title,
       form_answers: mergedAnswers, form_answer_labels: labels, form_answer_labels_en: labelsEn,
       customer_requests: [existing?.customer_requests, msgText].filter(Boolean).join(' | ').slice(-4000),
-      form_chat_token_hash: hash(token), form_chat_started_at: startedAt,
+      whatsapp_opt_in: true, whatsapp_opt_in_at: startedAt,
       form_submitted_at: startedAt, form_source: 'shareable_form',
       lead_stage: existing?.lead_stage || 'prospect',
       classification: existing?.classification || 'Warm',
@@ -202,21 +212,40 @@ class FormService {
     supabaseService.saveMessage(customerMsg, conv.id).catch(() => null);
     await this._flushCustomerData(conv.id);
 
-    const aiResult = botShouldRun
-      ? await this._generateReply(conv, customerMsg.content)
-      : { reply_text: 'وصلت إجاباتك، وفريق خدمة العملاء يتابع طلبك ويتواصل معك على WhatsApp.' };
-    const botMsg = storageService.addMessage(conv.id, { sender: 'bot', content: aiResult.reply_text, delivery_status: 'sent', source: 'lead_form_ai' });
-    supabaseService.saveMessage(botMsg, conv.id).catch(() => null);
-    const updated = storageService.getConversationById(conv.id) || conv;
-    if (botShouldRun) await replyEngine.applyAiState(updated, aiResult, false).catch(err => console.warn('[Forms] CRM update:', err.message));
+    let customerWhatsApp = { ok: false, skipped: true, error: 'bot_paused' };
+    if (botShouldRun) {
+      let aiResult;
+      try {
+        aiResult = await this._generateReply(storageService.getConversationById(conv.id) || conv, customerMsg.content);
+      } catch (err) {
+        console.warn('[Forms] AI follow-up generation failed:', err.message);
+        aiResult = { reply_text: `أهلاً ${name}، شكراً لإكمال نموذج atlead. استلمت إجاباتك وسأتابع معك هنا على WhatsApp.` };
+      }
+      const rawReply = String(aiResult.reply_text || `أهلاً ${name}، شكراً لإكمال نموذج atlead. استلمت إجاباتك وسأتابع معك هنا على WhatsApp.`).trim();
+      const replyText = rawReply.length > 900 ? `${rawReply.slice(0, 899).trimEnd()}…` : rawReply;
+      try {
+        customerWhatsApp = await require('./whatsappService').sendFormFollowup(storageService.getConversationById(conv.id) || conv, replyText);
+      } catch (err) {
+        customerWhatsApp = { ok: false, error: err.message };
+      }
+      if (!customerWhatsApp.ok) console.warn(`[Forms] Customer WhatsApp follow-up not sent for ${conv.id}: ${customerWhatsApp.error || 'send_failed'}`);
+      const botMsg = storageService.addMessage(conv.id, {
+        sender: 'bot', content: replyText, media_type: 'text',
+        external_message_id: customerWhatsApp.external_message_id || null,
+        delivery_status: customerWhatsApp.ok ? 'sent' : 'failed', source: 'lead_form_ai'
+      });
+      supabaseService.saveMessage(botMsg, conv.id).catch(() => null);
+      const updated = storageService.getConversationById(conv.id) || conv;
+      await replyEngine.applyAiState(updated, aiResult, false).catch(err => console.warn('[Forms] CRM update:', err.message));
+    }
     await crmService.upsertLead(conv.id).catch(() => null);
     await crmService.handoff(conv.id, `طلب تواصل من خدمة العملاء عبر النموذج: ${form.title}`).catch(err => console.warn('[Forms] customer-service handoff:', err.message));
-    const notificationConv = storageService.getConversationById(conv.id) || updated;
+    const notificationConv = storageService.getConversationById(conv.id) || conv;
     const teamWhatsApp = await require('./notificationService').notifyFormLeadOnWhatsApp(notificationConv, form)
       .catch(err => ({ ok: false, error: err.message }));
     if (!teamWhatsApp.ok && !teamWhatsApp.skipped) console.warn('[Forms] WhatsApp team notification failed:', teamWhatsApp.error);
     await this._flushCustomerData(conv.id);
-    return { ok: true, token, reply: aiResult.reply_text, customer_service_whatsapp: teamWhatsApp, messages: [customerMsg, botMsg].map(m => ({ sender: m.sender, content: m.content, created_at: m.created_at })) };
+    return { ok: true };
   }
 
   async _flushCustomerData(convId) {

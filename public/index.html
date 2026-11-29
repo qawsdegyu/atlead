@@ -933,6 +933,15 @@
                   <input type="password" id="wa-token" class="form-control" placeholder="EAA..." dir="ltr">
                 </div>
                 <div class="form-group">
+                  <label class="form-label">Approved follow-up template name</label>
+                  <input type="text" id="wa-form-template-name" class="form-control" placeholder="atlead_form_followup" dir="ltr" maxlength="512">
+                </div>
+                <div class="form-group">
+                  <label class="form-label">Template language code</label>
+                  <input type="text" id="wa-form-template-language" class="form-control" placeholder="ar or ar_EG" dir="ltr" maxlength="10">
+                </div>
+                <p class="form-hint">For automatic first contact with the customer, create and approve a WhatsApp template whose body has exactly two variables: <code>{{1}}</code> for the customer’s name and <code>{{2}}</code> for the AI’s personalized reply. Enter the approved template name and language above.</p>
+                <div class="form-group">
                   <label class="form-label">Webhook Verify Token</label>
                   <input type="text" id="wa-verify-token" class="form-control" value="attlead_whatsapp_verify_token_2026" dir="ltr">
                 </div>

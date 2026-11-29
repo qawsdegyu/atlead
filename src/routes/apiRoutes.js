@@ -134,6 +134,21 @@ router.post('/settings', (req, res) => {
     }
     body.notifications.whatsapp_number = digits ? `+${digits}` : '';
   }
+  if (body.whatsapp) {
+    const templateName = String(body.whatsapp.form_followup_template_name || '').trim();
+    const templateLanguage = String(body.whatsapp.form_followup_template_language || '').trim();
+    if (templateName && !/^[a-z0-9_]{1,512}$/.test(templateName)) {
+      return res.status(400).json({ success: false, message: 'اسم قالب WhatsApp يجب أن يحتوي أحرفاً صغيرة وأرقاماً وشرطة سفلية فقط.' });
+    }
+    if (templateLanguage && !/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(templateLanguage)) {
+      return res.status(400).json({ success: false, message: 'رمز لغة قالب WhatsApp غير صحيح، مثل ar أو ar_EG أو en_US.' });
+    }
+    if (!!templateName !== !!templateLanguage) {
+      return res.status(400).json({ success: false, message: 'أدخل اسم قالب WhatsApp ورمز لغته معاً.' });
+    }
+    body.whatsapp.form_followup_template_name = templateName;
+    body.whatsapp.form_followup_template_language = templateLanguage;
+  }
   if (body.sales_team && Array.isArray(body.sales_team.members)) {
     const members = [];
     for (const m of body.sales_team.members) {

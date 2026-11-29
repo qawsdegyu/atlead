@@ -1,29 +1,49 @@
 (() => {
   const slug = decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1) || '');
   const copy = {
-    ar: { loading:'جاري تجهيز النموذج…', eyebrow:'atlead • تواصل ذكي', privacy:'إجاباتك تُحفظ في سجل العميل وتُستخدم ليرد عليك مساعد atlead وفق المعلومات التي شاركتها.', chatEyebrow:'atlead AI • معك خطوة بخطوة', chatIntro:'استلمت إجاباتك. المساعد قرأها وسيكمل معك من حيث وصلت، بدون إعادة الأسئلة التي أجبت عنها.', send:'إرسال', sending:'جاري الإرسال…', failed:'تعذر الإرسال. جرّب مرة ثانية.', required:'هذا الحقل مطلوب.', invalid:'تحقق من الإجابة وحاول مجدداً.', invalidSession:'انتهت جلسة المحادثة. أعد تعبئة النموذج لبدء محادثة جديدة.', placeholder:'اكتب رسالتك…', title:'نموذج تواصل', other:'English', number:'رقم', select:'اختر إجابة', genericDone:'وصلت إجاباتك' },
-    en: { loading:'Loading your form…', eyebrow:'atlead • smart consultation', privacy:'Your answers are saved to your customer record so atlead AI can reply using the information you shared.', chatEyebrow:'atlead AI • here to help', chatIntro:'Your answers are in. The assistant has read them and will continue from here without repeating questions you already answered.', send:'Send', sending:'Sending…', failed:'Could not send. Please try again.', required:'This field is required.', invalid:'Check your answer and try again.', invalidSession:'This chat session expired. Please submit the form again to start a new chat.', placeholder:'Write a message…', title:'Contact form', other:'العربية', number:'Number', select:'Choose an answer', genericDone:'Your answers are in' }
+    ar: {
+      loading:'جاري تجهيز النموذج…', eyebrow:'atlead • تواصل ذكي',
+      privacy:'تُحفظ إجاباتك في سجل العميل، وسيستخدمها مساعد atlead لإرسال متابعة لك عبر WhatsApp.',
+      consent:'أوافق على استلام متابعة من مساعد atlead عبر WhatsApp بخصوص هذا الطلب.',
+      consentRequired:'يرجى الموافقة على استلام متابعة WhatsApp لإكمال النموذج.',
+      send:'إرسال', sending:'جاري الإرسال…', failed:'تعذر الإرسال. جرّب مرة ثانية.',
+      required:'هذا الحقل مطلوب.', invalid:'تحقق من الإجابة وحاول مجدداً.',
+      success:'تم تعبئة النموذج بنجاح', title:'نموذج تواصل', other:'English',
+      number:'رقم', select:'اختر إجابة'
+    },
+    en: {
+      loading:'Loading your form…', eyebrow:'atlead • smart consultation',
+      privacy:'Your answers are saved to your customer record and atlead AI will use them to send you a WhatsApp follow-up.',
+      consent:'I agree to receive a WhatsApp follow-up from atlead AI about this request.',
+      consentRequired:'Please consent to a WhatsApp follow-up to submit this form.',
+      send:'Send', sending:'Sending…', failed:'Could not submit. Please try again.',
+      required:'This field is required.', invalid:'Check your answer and try again.',
+      success:'Form submitted successfully', title:'Contact form', other:'العربية',
+      number:'Number', select:'Choose an answer'
+    }
   };
   const $ = (id) => document.getElementById(id);
-  let lang = new URLSearchParams(location.search).get('lang') === 'en' || (!new URLSearchParams(location.search).has('lang') && /^en/i.test(navigator.language || '')) ? 'en' : 'ar';
+  const params = new URLSearchParams(location.search);
+  let lang = params.get('lang') === 'en' || (!params.has('lang') && /^en/i.test(navigator.language || '')) ? 'en' : 'ar';
   let form = null;
-  let token = sessionStorage.getItem(`atlead-form:${slug}`) || '';
-  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  sessionStorage.removeItem(`atlead-form:${slug}`);
   const labelFor = (field) => lang === 'en' ? (field.label_en || field.label) : (field.label || field.label_en);
 
   function applyLanguage() {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    document.querySelectorAll('[data-copy]').forEach(el => { const key = el.dataset.copy; if (copy[lang][key]) el.textContent = copy[lang][key]; });
+    document.querySelectorAll('[data-copy]').forEach(el => {
+      const key = el.dataset.copy;
+      if (copy[lang][key]) el.textContent = copy[lang][key];
+    });
     $('lang-switch').textContent = copy[lang].other;
-    $('chat-text').placeholder = copy[lang].placeholder;
     if (form) {
       $('form-title').textContent = (lang === 'en' ? form.title_en : form.title) || form.title_en || form.title;
       $('form-description').textContent = (lang === 'en' ? form.description_en : form.description) || '';
       $('form-submit').textContent = (lang === 'en' ? form.submit_label_en : form.submit_label) || copy[lang].send;
-      $('done-title').textContent = (lang === 'en' ? form.success_title_en : form.success_title) || (lang === 'en' ? copy.en.genericDone : copy.ar.genericDone);
       drawFields();
     }
+    $('done-title').textContent = copy[lang].success;
   }
 
   function drawFields() {
@@ -51,67 +71,56 @@
     }
   }
 
-  function addMessage(message) {
-    const el = document.createElement('div'); el.className = `bubble ${message.sender === 'customer' ? 'customer' : 'bot'}`; el.textContent = message.content || '';
-    $('messages').append(el); $('messages').scrollTop = $('messages').scrollHeight;
-  }
-
-  function showChat(messages = []) {
-    $('loading').hidden = true; $('form-view').hidden = true; $('chat').style.display = 'block';
-    $('messages').replaceChildren(); messages.forEach(addMessage); $('chat-text').focus();
-  }
-
-  async function request(path, { method='GET', body } = {}) {
-    const headers = {};
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (token) headers['X-Form-Session'] = token;
-    const response = await fetch(path, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+  async function request(path, body) {
+    const response = await fetch(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) { const error = new Error(data.error || 'request_failed'); error.status = response.status; throw error; }
+    if (!response.ok) { const error = new Error(data.error || 'request_failed'); error.status = response.status; error.data = data; throw error; }
     return data;
   }
 
   $('lang-switch').addEventListener('click', () => { lang = lang === 'ar' ? 'en' : 'ar'; applyLanguage(); });
   $('lead-form').addEventListener('submit', async (event) => {
-    event.preventDefault(); $('form-error').textContent = '';
+    event.preventDefault(); $('form-error').textContent = ''; $('consent-error').hidden = true;
+    $('whatsapp-consent-row').classList.remove('invalid');
     document.querySelectorAll('#fields label').forEach(label => label.classList.remove('invalid'));
+    if (!$('whatsapp-opt-in').checked) {
+      $('whatsapp-consent-row').classList.add('invalid');
+      $('consent-error').textContent = copy[lang].consentRequired;
+      $('consent-error').hidden = false;
+      $('whatsapp-opt-in').focus();
+      return;
+    }
     const submit = $('form-submit'); submit.disabled = true; submit.textContent = copy[lang].sending;
     const answers = Object.fromEntries(new FormData(event.currentTarget).entries());
     try {
-      const out = await request(`/api/public/forms/${encodeURIComponent(slug)}/submit`, { method:'POST', body:{ answers, lang } });
-      token = out.token; sessionStorage.setItem(`atlead-form:${slug}`, token);
-      showChat(out.messages || [{ sender:'bot', content:out.reply }]);
+      await request(`/api/public/forms/${encodeURIComponent(slug)}/submit`, { answers, whatsapp_opt_in:true, lang });
+      $('form-view').hidden = true;
+      $('done').hidden = false;
+      $('done-title').textContent = copy[lang].success;
+      window.scrollTo({ top:0, behavior:'smooth' });
     } catch (error) {
-      if (error.status === 400 && error.message === 'invalid_submission') $('form-error').textContent = copy[lang].invalid;
+      if (error.status === 400 && error.data?.error === 'invalid_submission') $('form-error').textContent = copy[lang].invalid;
       else if (error.status === 400) {
-        const errs = error.errors || {};
+        const errs = error.data?.errors || {};
         document.querySelectorAll('#fields label').forEach(label => { if (errs[label.dataset.key]) label.classList.add('invalid'); });
+        if (errs.whatsapp_opt_in) {
+          $('whatsapp-consent-row').classList.add('invalid');
+          $('consent-error').textContent = copy[lang].consentRequired;
+          $('consent-error').hidden = false;
+        }
         $('form-error').textContent = Object.keys(errs).length ? copy[lang].invalid : copy[lang].failed;
       } else $('form-error').textContent = copy[lang].failed;
     } finally { submit.disabled = false; submit.textContent = (lang === 'en' ? form.submit_label_en : form.submit_label) || copy[lang].send; }
-  });
-
-  $('chat-form').addEventListener('submit', async (event) => {
-    event.preventDefault(); const input = $('chat-text'); const text = input.value.trim(); if (!text) return;
-    addMessage({ sender:'customer', content:text }); input.value = ''; $('chat-error').textContent = ''; $('chat-send').disabled = true;
-    $('typing').textContent = lang === 'en' ? 'atlead AI is replying…' : 'مساعد atlead بجهز الرد…';
-    try {
-      const out = await request(`/api/public/forms/${encodeURIComponent(slug)}/chat`, { method:'POST', body:{ text } });
-      (out.messages || []).filter(m => m.sender === 'bot').forEach(addMessage);
-    } catch (error) {
-      $('chat-error').textContent = error.status === 401 ? copy[lang].invalidSession : copy[lang].failed;
-      if (error.status === 401) { sessionStorage.removeItem(`atlead-form:${slug}`); token = ''; }
-    } finally { $('typing').textContent = ''; $('chat-send').disabled = false; input.focus(); }
   });
 
   (async () => {
     try {
       const data = await request(`/api/public/forms/${encodeURIComponent(slug)}`);
       form = data.form; applyLanguage(); $('loading').hidden = true; $('form-view').hidden = false;
-      if (token) {
-        try { const session = await request(`/api/public/forms/${encodeURIComponent(slug)}/session`); if (session.messages?.length) showChat(session.messages); }
-        catch { sessionStorage.removeItem(`atlead-form:${slug}`); token = ''; }
-      }
     } catch {
       $('loading').textContent = lang === 'en' ? 'This form is unavailable. Please request an updated link.' : 'هذا النموذج غير متاح. اطلب رابطاً محدثاً من فريق atlead.';
     }

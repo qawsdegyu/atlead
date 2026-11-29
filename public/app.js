@@ -994,6 +994,8 @@ async function loadSettings() {
       document.getElementById('wa-phone-id').value = s.whatsapp?.phone_number_id || '';
       document.getElementById('wa-token').value = s.whatsapp?.access_token || '';
       document.getElementById('wa-linked-phone').value = s.whatsapp?.linked_phone || '00962780908299';
+      document.getElementById('wa-form-template-name').value = s.whatsapp?.form_followup_template_name || '';
+      document.getElementById('wa-form-template-language').value = s.whatsapp?.form_followup_template_language || '';
       document.getElementById('wa-verify-token').value = s.whatsapp?.verify_token || 'attlead_whatsapp_verify_token_2026';
 
       // Supabase
@@ -1196,6 +1198,8 @@ document.getElementById('btn-save-all-settings')?.addEventListener('click', asyn
       phone_number_id: document.getElementById('wa-phone-id').value,
       access_token: document.getElementById('wa-token').value,
       linked_phone: document.getElementById('wa-linked-phone').value,
+      form_followup_template_name: document.getElementById('wa-form-template-name').value,
+      form_followup_template_language: document.getElementById('wa-form-template-language').value,
       verify_token: document.getElementById('wa-verify-token').value,
       mode: document.getElementById('wa-mode').value
     },

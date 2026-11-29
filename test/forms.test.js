@@ -93,6 +93,32 @@ test('form submission attaches to an existing WhatsApp record instead of creatin
   assert.ok(storage.getConversationById(contact.id).messages.some(m => m.content.includes('متجر أزياء')));
 });
 
+test('service-team WhatsApp number is validated and receives form details through the configured adapter', async t => {
+  const app = await startApp(); t.after(app.close);
+  const invalid = await http(app.base, '/api/settings', { method:'POST', json:{ notifications:{ whatsapp_number:'0791234567' } } });
+  assert.equal(invalid.status, 400);
+  const saved = await http(app.base, '/api/settings', { method:'POST', json:{ notifications:{ whatsapp_number:'+962 7 9000 0000' } } });
+  assert.equal(saved.status, 200);
+  assert.equal(storage.getSettings().notifications.whatsapp_number, '+962790000000');
+
+  const whatsapp = require('../src/services/whatsappService');
+  const previousAdapter = whatsapp.getAdapter;
+  const deliveries = [];
+  whatsapp.getAdapter = () => ({ isReady:() => true, send:async (target, text) => { deliveries.push({ target, text }); return { ok:true }; } });
+  t.after(() => { whatsapp.getAdapter = previousAdapter; });
+
+  const create = await http(app.base, '/api/forms', { method:'POST', json:{ title:'نموذج تنبيه الفريق', fields } });
+  const slug = create.body.form.slug;
+  const submitted = await http(app.base, `/api/public/forms/${slug}/submit`, { method:'POST', json:{ answers:{ name:'هبة', phone:'+962791234567', business_type:'مكتب محاماة', inquiries_monthly:'18' } } });
+  assert.equal(submitted.status, 200);
+  assert.deepEqual(submitted.body.customer_service_whatsapp, { ok:true, sent_messages:1 });
+  assert.equal(deliveries.length, 1);
+  assert.equal(deliveries[0].target.customer_phone, '+962790000000');
+  assert.match(deliveries[0].text, /هبة/);
+  assert.match(deliveries[0].text, /مكتب محاماة/);
+  assert.match(deliveries[0].text, /https:\/\/wa\.me\/962791234567/);
+});
+
 
 test('AI remembers known form answers and does not ask for business activity or monthly inquiry count again', () => {
   const conversation = { form_answers:{business_type:'متجر عطور',inquiries_monthly:'80'}, form_answer_labels:{business_type:'طبيعة النشاط',inquiries_monthly:'عدد الاستفسارات بالشهر'} };

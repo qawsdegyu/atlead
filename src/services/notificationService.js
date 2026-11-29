@@ -269,6 +269,46 @@ class NotificationService {
       recipientsOverride: recipients
     });
   }
+
+  async notifyFormLeadOnWhatsApp(conv, form) {
+    const rawRecipient = String(storageService.getSettings().notifications?.whatsapp_number || '').trim();
+    const recipient = rawRecipient.replace(/\D/g, '').replace(/^00/, '');
+    if (!recipient) return { skipped: true, reason: 'no_whatsapp_recipient' };
+    if (recipient.length < 8 || recipient.length > 15 || recipient.startsWith('0')) {
+      return { ok: false, error: 'invalid_whatsapp_recipient' };
+    }
+
+    const customerPhone = require('./crmService').crmPhone(conv) || conv.customer_phone || '';
+    const customerDigits = String(customerPhone).replace(/\D/g, '').replace(/^00/, '');
+    const lines = [
+      'عميل جديد من نموذج Atlead',
+      `النموذج: ${form?.title || conv.form_title || 'نموذج العملاء'}`,
+      `الاسم: ${conv.customer_name || 'غير معروف'}`,
+      `رقم العميل: ${customerPhone || 'غير متوفر'}`,
+      customerDigits ? `رابط WhatsApp للعميل: https://wa.me/${customerDigits}` : '',
+      '',
+      'إجابات العميل:',
+      ...Object.entries(conv.form_answers || {}).map(([key, value]) => `• ${conv.form_answer_labels?.[key] || key}: ${String(value).slice(0, 1600)}`)
+    ].filter(Boolean);
+    const chunks = [];
+    let current = '';
+    for (const line of lines) {
+      const next = current ? `${current}\n${line}` : line;
+      if (next.length > 3600 && current) { chunks.push(current); current = line; }
+      else current = next;
+    }
+    if (current) chunks.push(current);
+
+    const adapter = require('./whatsappService').getAdapter();
+    if (!adapter?.send || (adapter.isReady && !adapter.isReady())) return { ok: false, error: 'whatsapp_not_connected' };
+    const target = { channel: 'whatsapp', external_user_id: recipient, customer_phone: `+${recipient}` };
+    for (let i = 0; i < chunks.length; i++) {
+      const text = chunks.length > 1 ? `${i === 0 ? '' : `(${i + 1}/${chunks.length}) `}${chunks[i]}` : chunks[i];
+      const result = await adapter.send(target, text, {});
+      if (!result?.ok) return { ok: false, error: 'whatsapp_send_failed', sent_messages: i };
+    }
+    return { ok: true, sent_messages: chunks.length };
+  }
 }
 
 NotificationService.isEmail = isEmail;

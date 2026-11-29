@@ -211,8 +211,12 @@ class FormService {
     if (botShouldRun) await replyEngine.applyAiState(updated, aiResult, false).catch(err => console.warn('[Forms] CRM update:', err.message));
     await crmService.upsertLead(conv.id).catch(() => null);
     await crmService.handoff(conv.id, `طلب تواصل من خدمة العملاء عبر النموذج: ${form.title}`).catch(err => console.warn('[Forms] customer-service handoff:', err.message));
+    const notificationConv = storageService.getConversationById(conv.id) || updated;
+    const teamWhatsApp = await require('./notificationService').notifyFormLeadOnWhatsApp(notificationConv, form)
+      .catch(err => ({ ok: false, error: err.message }));
+    if (!teamWhatsApp.ok && !teamWhatsApp.skipped) console.warn('[Forms] WhatsApp team notification failed:', teamWhatsApp.error);
     await this._flushCustomerData(conv.id);
-    return { ok: true, token, reply: aiResult.reply_text, messages: [customerMsg, botMsg].map(m => ({ sender: m.sender, content: m.content, created_at: m.created_at })) };
+    return { ok: true, token, reply: aiResult.reply_text, customer_service_whatsapp: teamWhatsApp, messages: [customerMsg, botMsg].map(m => ({ sender: m.sender, content: m.content, created_at: m.created_at })) };
   }
 
   async _flushCustomerData(convId) {

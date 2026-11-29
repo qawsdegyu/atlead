@@ -1020,6 +1020,7 @@ async function loadSettings() {
       document.getElementById('dashboard-url').value = s.notifications?.dashboard_url || window.location.origin;
       document.getElementById('notify-enabled').checked = s.notifications?.enabled !== false;
       document.getElementById('notify-new-messages').checked = s.notifications?.notify_new_messages_after_handoff !== false;
+      document.getElementById('customer-service-wa-number').value = s.notifications?.whatsapp_number || '';
       document.getElementById('handoff-threshold').value = s.handoff?.closing_deal_threshold_percent ?? 85;
       loadNotifyLog();
 
@@ -1218,7 +1219,8 @@ document.getElementById('btn-save-all-settings')?.addEventListener('click', asyn
       gmail_app_password: document.getElementById('gmail-app-password').value,
       dashboard_url: document.getElementById('dashboard-url').value.trim(),
       enabled: document.getElementById('notify-enabled').checked,
-      notify_new_messages_after_handoff: document.getElementById('notify-new-messages').checked
+      notify_new_messages_after_handoff: document.getElementById('notify-new-messages').checked,
+      whatsapp_number: document.getElementById('customer-service-wa-number').value.trim()
     },
     ai: {
       provider: 'openrouter',

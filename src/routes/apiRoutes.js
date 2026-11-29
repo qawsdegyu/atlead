@@ -123,6 +123,17 @@ router.post('/settings', (req, res) => {
     if (bad.length) return res.status(400).json({ success: false, message: `إيميل غير صحيح: ${bad.join(', ')}` });
     body.notifications.recipients = [...new Set(emails)];
   }
+  if (body.notifications?.whatsapp_number !== undefined) {
+    const rawPhone = String(body.notifications.whatsapp_number || '').trim();
+    if (rawPhone && !/^(?:\+|00)?\d[\d\s().-]*$/.test(rawPhone)) {
+      return res.status(400).json({ success: false, message: 'اكتب رقم WhatsApp بصيغة دولية مع رمز الدولة، مثل +9627XXXXXXXX.' });
+    }
+    const digits = rawPhone.replace(/\D/g, '').replace(/^00/, '');
+    if (rawPhone && (digits.length < 8 || digits.length > 15 || digits.startsWith('0'))) {
+      return res.status(400).json({ success: false, message: 'رقم WhatsApp غير صحيح؛ أدخله مع رمز الدولة مثل +9627XXXXXXXX.' });
+    }
+    body.notifications.whatsapp_number = digits ? `+${digits}` : '';
+  }
   if (body.sales_team && Array.isArray(body.sales_team.members)) {
     const members = [];
     for (const m of body.sales_team.members) {

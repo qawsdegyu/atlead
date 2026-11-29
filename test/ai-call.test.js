@@ -11,6 +11,7 @@ const callService = require('../src/services/callService');
 const cal = require('../src/services/calendarService');
 const sheets = require('../src/services/googleSheetsService');
 const supabase = require('../src/services/supabaseService');
+const realCheckBookingQualification = callService.checkBookingQualification;
 
 let app;
 let answers;
@@ -18,11 +19,14 @@ const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }
 const sa = { client_email: 'bot@proj.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
 const amman = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Amman', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const tomorrow = amman(new Date(Date.now() + 86400000));
+const humanSlot = (start) => `${Number(start.slice(8, 10))}/${Number(start.slice(5, 7))} الساعة ${start.slice(11)}`;
 
 test.before(async () => { app = await startApp(); });
 test.after(() => app.close());
 test.beforeEach(() => {
   reset();
+  // Most tests here exercise Calendar mechanics; dedicated tests restore the real classifier.
+  callService.checkBookingQualification = async () => ({ qualified: true, analysis: { qualified: true } });
   delete process.env.ADMIN_PASSWORD;
   cal._busy = null; cal._token = null;
   storage.updateSettings({
@@ -37,6 +41,7 @@ test.beforeEach(() => {
   fake('post', /calendar\/v3\/calendars\/.+\/events/, () => ({ id: 'ev9', hangoutLink: 'https://meet.google.com/eng-meet' }));
   fake('post', /api\.openai\.com\/v1\/realtime\/client_secrets/, () => ({ value: 'ek_test123', expires_at: 9999999999 }));
 });
+test.afterEach(() => { callService.checkBookingQualification = realCheckBookingQualification; });
 
 function newConv(name = 'رامي') {
   const conv = storage.saveConversation({ channel: 'whatsapp', external_user_id: `9627${Math.random().toString().slice(2, 10)}`, customer_name: name, business_type: 'عيادة أسنان' });
@@ -56,6 +61,18 @@ test('an interested customer gets the call link in the chat, and that is not a h
   answers = [{ reply_text: 'أكيد', offer_ai_call: true }];
   await ai.generateReply(conv, 'ابعتلي الرابط مرة ثانية');
   assert.equal(callService.forConversation(conv.id).length, 1);
+});
+
+test('a completed but unqualified call cannot unlock Calendar; a booking request gets a fresh call link', async () => {
+  const conv = newConv('هبة');
+  storage.saveConversation({ id: conv.id, ai_call_status: 'completed', ai_call_qualified: false });
+  answers = [{ reply_text: 'الأحد 30/11 الساعة 12:00 متاح، تم حجزك', book_start: `${tomorrow} 12:00`, buying_probability: 95 }];
+  const r = await ai.generateReply(storage.getConversationById(conv.id), 'بدي موعد مع المهندس');
+  assert.match(r.reply_text, /رابط المكالمة: http.*\/call\/[A-Za-z0-9_-]{20,}/);
+  assert.doesNotMatch(r.reply_text, /\d{1,2}:\d{2}|\d{1,2}\/\d{1,2}/, 'model-proposed appointment times are suppressed');
+  assert.equal(r.book_start, null);
+  assert.equal(r.appointment, null);
+  assert.equal(calls.filter(c => /calendar\/v3/.test(c.url)).length, 0, 'Calendar is not queried before qualification');
 });
 
 test('the call page and its API are public (private link), the dashboard stays protected', async () => {
@@ -93,7 +110,12 @@ test('during the call the AI reads free times and books the engineer', async () 
   const free = await http(app.base, `/api/call/${s.token}/tool`, { method: 'POST', json: { name: 'get_free_times', args: {} } });
   assert.equal(free.body.result.available, true);
   assert.match(free.body.result.slots[0].start, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
-  const book = await http(app.base, `/api/call/${s.token}/tool`, { method: 'POST', json: { name: 'book_engineer_meeting', args: { start: `${tomorrow} 12:00` } } });
+  const start = free.body.result.slots[0].start;
+  callService.addTranscript(s.token, [
+    { role: 'assistant', text: humanSlot(start) },
+    { role: 'customer', text: `بدي أحجز، ${humanSlot(start)} بناسبني` }
+  ]);
+  const book = await http(app.base, `/api/call/${s.token}/tool`, { method: 'POST', json: { name: 'book_engineer_meeting', args: { start } } });
   assert.equal(book.body.result.booked, true);
   assert.equal(storage.getConversationById(conv.id).appointment_link, 'https://meet.google.com/eng-meet');
 });
@@ -107,8 +129,13 @@ test('when the call ends, every detail is analysed and saved on the customer, th
     { id: 'c1', role: 'customer', text: 'عندي عيادة أسنان بعمّان، فريقنا 6 أشخاص وبتجينا حوالي 400 رسالة بالشهر على واتساب وإنستغرام.', speech_review: { speech_duration_ms: 6000, asr_confidence: 0.99, confidence_samples: 1 } },
     { id: 'c1', role: 'customer', text: 'duplicate is ignored' }
   ] } });
-  await http(app.base, `/api/call/${s.token}/tool`, { method: 'POST', json: { name: 'get_free_times', args: {} } });
-  await http(app.base, `/api/call/${s.token}/tool`, { method: 'POST', json: { name: 'book_engineer_meeting', args: { start: `${tomorrow} 13:00` } } });
+  const free = await http(app.base, `/api/call/${s.token}/tool`, { method: 'POST', json: { name: 'get_free_times', args: {} } });
+  const start = free.body.result.slots[0].start;
+  callService.addTranscript(s.token, [
+    { role: 'assistant', text: humanSlot(start) },
+    { role: 'customer', text: `بدي أحجز موعد مع المهندس، ${humanSlot(start)} مناسبة` }
+  ]);
+  await http(app.base, `/api/call/${s.token}/tool`, { method: 'POST', json: { name: 'book_engineer_meeting', args: { start } } });
   answers = [{
     company_name: 'عيادة الابتسامة', location: 'عمّان', business_type: 'عيادة أسنان', team_size: '6', monthly_volume: '400 رسالة',
     channels_used: 'واتساب، إنستغرام', current_tools: 'رد يدوي', identified_problem: 'رسائل كثيرة بدون رد', goals: 'رد فوري وحجز مواعيد',
@@ -120,7 +147,7 @@ test('when the call ends, every detail is analysed and saved on the customer, th
 
   const done = callService.get(s.token);
   assert.equal(done.status, 'completed');
-  assert.equal(done.transcript.length, 2, 'duplicates dropped');
+  assert.equal(done.transcript.length, 4, 'duplicate transcript IDs were dropped; explicit slot selection is retained');
   assert.equal(done.speech_review.measured_utterances, 1);
   assert.ok(done.speech_review.estimated_wpm > 0, 'pace is computed from the measured customer speech duration');
   assert.equal(done.speech_review.transcription_confidence_percent, null, 'Realtime does not provide browser ASR confidence');
@@ -240,6 +267,48 @@ test('the AI can never book a time it did not read from the calendar first', asy
   assert.ok(!calls.some(c => /calendar\/v3\/calendars\/.+\/events/.test(c.url)), 'nothing written to the calendar');
 });
 
+test('an unqualified caller never receives Calendar times during the call', async () => {
+  callService.checkBookingQualification = realCheckBookingQualification;
+  const conv = newConv('ليث');
+  const s = callService.createSession(conv);
+  callService.addTranscript(s.token, [{ role: 'customer', text: 'أنا طالب وبسأل بدافع الفضول، ما عندي شركة ولا ناوي أشتري.' }]);
+  answers = [{ business_type: '', identified_problem: '', decision_maker: '', buying_probability: 10, classification: 'Cold', qualified: false }];
+  const result = await callService.tool(s.token, 'get_free_times');
+  assert.equal(result.available, false);
+  assert.equal(result.qualification_required, true);
+  assert.ok(!calls.some(c => /calendar\/v3\/(freeBusy|calendars)/.test(c.url)), 'Calendar is not read for an unqualified caller');
+});
+
+test('call booking requires an exact slot offered by the assistant and selected by the customer', async () => {
+  const conv = newConv();
+  const s = callService.createSession(conv);
+  const free = await callService.tool(s.token, 'get_free_times');
+  const start = free.slots[0].start;
+  const premature = await callService.tool(s.token, 'book_engineer_meeting', { start });
+  assert.equal(premature.booked, false);
+  assert.match(premature.note, /not clearly selected/);
+  assert.equal(calls.filter(c => /calendar\/v3\/calendars\/.+\/events/.test(c.url)).length, 0);
+});
+
+test('a rehearsal uses only simulated times and cannot create a Google Calendar event', async () => {
+  const conv = newConv('محاكاة');
+  const s = callService.createSession(conv);
+  s.mock_calendar = true;
+  callService.save(s);
+  const free = await callService.tool(s.token, 'get_free_times');
+  assert.equal(free.available, true);
+  assert.equal(free.slots[0].start.slice(11), '10:00');
+  const start = free.slots[0].start;
+  callService.addTranscript(s.token, [
+    { role: 'assistant', text: `بكرا الساعة ${start.slice(11)}` },
+    { role: 'customer', text: `بكرا الساعة ${start.slice(11)} بناسبني` }
+  ]);
+  const booked = await callService.tool(s.token, 'book_engineer_meeting', { start });
+  assert.equal(booked.booked, true);
+  assert.equal(storage.getConversationById(conv.id).appointment_event_id, 'rehearsal');
+  assert.equal(calls.filter(c => /calendar\/v3\/(freeBusy|calendars)/.test(c.url)).length, 0, 'simulated rehearsal never reads or writes Google Calendar');
+});
+
 test('a not-interested caller is never marked ready to buy, even if the model says so', async () => {
   const conv = newConv('ليث');
   const s = callService.createSession(conv);
@@ -272,6 +341,7 @@ test('with only an OpenRouter key the call runs in browser voice: greeting, free
   assert.equal(start.body.mode, 'browser');
   assert.equal(start.body.speech_lang, 'ar-JO');
   assert.ok(!calls.some(c => /api\.openai\.com/.test(c.url)), 'OpenAI not used');
+  const offered = callService.localKey((await cal.suggestions(6))[0], cal);
 
   answers = [{ say: 'أهلاً سلمى، معك مساعد atlead. بسمحلي بكم سؤال سريع؟ https://x.com', tool: null }];
   const hello = await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: '' } });
@@ -279,14 +349,14 @@ test('with only an OpenRouter key the call runs in browser voice: greeting, free
   assert.match(hello.body.say, /^أهلاً سلمى/);
   assert.doesNotMatch(hello.body.say, /http/, 'nothing unspeakable');
 
-  answers = [{ say: '', tool: 'get_free_times' }, { say: 'عندي بكرا الساعة 10 الصبح أو 12 الظهر، شو بناسبك؟', tool: null }];
+  answers = [{ say: '', tool: 'get_free_times' }, { say: `عندي ${humanSlot(offered)}، شو بناسبك؟`, tool: null }];
   const times = await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: 'آه أكيد، بدي أحجز مع المهندس', speech_review: { speech_duration_ms: 4000, asr_confidence: 0.87, confidence_samples: 1 } } });
-  assert.match(times.body.say, /بكرا/);
+  assert.match(times.body.say, /\d{1,2}\/\d{1,2}/);
   const prompt = calls.filter(c => /openrouter/.test(c.url)).pop().body.messages.slice(-1)[0].content;
   assert.match(prompt, /نتيجة get_free_times/, 'the free times reached the model');
 
-  answers = [{ say: '', tool: 'book_engineer_meeting', start: `${tomorrow} 10:00` }, { say: 'تم، حجزتلك بكرا الساعة 10.', tool: null }];
-  await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: 'الساعة 10 تمام' } });
+  answers = [{ say: '', tool: 'book_engineer_meeting', start: offered }, { say: `تم، حجزتلك ${humanSlot(offered)}.`, tool: null }];
+  await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: `${humanSlot(offered)} تمام` } });
   assert.equal(storage.getConversationById(conv.id).appointment_link, 'https://meet.google.com/eng-meet', 'booked in the calendar');
 
   answers = [{ say: 'شكراً إلك، مع السلامة.', tool: 'end_call' }];
@@ -330,14 +400,15 @@ test('booking works when the model writes a wrong date for an offered time (seen
   const conv = newConv('سامي');
   const s = callService.createSession(conv);
   await http(app.base, `/api/call/${s.token}/start`, { method: 'POST' });
-  answers = [{ tool: 'get_free_times' }, { say: 'عندي بكرا الساعة 12:00 أو 13:00، شو بناسبك؟' }];
+  const offered = callService.localKey((await cal.suggestions(6))[0], cal);
+  answers = [{ tool: 'get_free_times' }, { say: `عندي ${humanSlot(offered)}، شو بناسبك؟` }];
   await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: 'بدي أحجز' } });
   const slots = callService.get(s.token).free_slots;
   assert.ok(slots?.length, 'offered times are remembered for the next turns');
-  const pick = slots[0].start; // "YYYY-MM-DD HH:MM"
+  const pick = offered; // "YYYY-MM-DD HH:MM"
   const wrongYear = `2023-10-09 ${pick.slice(11)}`;
   answers = [{ tool: 'book_engineer_meeting', start: wrongYear }, { say: 'تم، حجزتلك.' }];
-  await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: `الساعة ${pick.slice(11)} مناسبة` } });
+  await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: `${humanSlot(pick)} مناسبة` } });
   const sysPrompt = calls.filter(c => /openrouter/.test(c.url)).pop().body.messages[0].content;
   assert.match(sysPrompt, /تاريخ اليوم/, 'the model knows today');
   assert.match(sysPrompt, new RegExp(pick), 'and the offered times');
@@ -352,7 +423,7 @@ test('the analysis never says "meeting booked" when nothing was booked', async (
   answers = [{ business_type: 'عيادة', buying_probability: 85, classification: 'Hot', qualified: true, summary: 'صاحب عيادة جاد. تم الاتفاق على حجز اجتماع لمناقشة التفاصيل.', next_step: 'اجتماع محجوز' }];
   const a = await callService.analyze(callService.get(s.token), storage.getConversationById(conv.id));
   assert.doesNotMatch(a.next_step, /^اجتماع محجوز$/);
-  assert.match(a.next_step, /لم يُحجز/);
+  assert.match(a.next_step, /لم يُحجز|لا يوجد موعد محجوز/);
   assert.doesNotMatch(a.summary, /حجز اجتماع/);
   const prompt = calls.filter(c => /openrouter/.test(c.url)).pop().body.messages.map(m => m.content).join('\n');
   assert.match(prompt, /لم يُحجز أي اجتماع في التقويم/, 'the analyst is told the real booking state');

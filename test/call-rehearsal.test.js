@@ -26,16 +26,25 @@ test('a full rehearsal: questions, booking with the engineer, verdict and every 
   fake('post', /calendar\/v3\/calendars\/.+\/events/, () => ({ id: 'ev', hangoutLink: 'https://meet.google.com/x-y-z' }));
   const assistant = [
     { say: 'أهلاً سامي، شو نوع شغلك؟' },
+    { say: 'قبل المواعيد، احكيلي عن نشاطك والتحدي وهل أنت صاحب القرار وجاهز تبدأ؟' },
+    { say: 'ممتاز. شو أهم استفسار عندك قبل ما نرتب الخطوة الجاية؟' },
     { say: 'ممتاز، خليني أشوف الأوقات المتاحة.', tool: 'get_free_times' },
     { say: `عنا بكرا الساعة 12:00، بناسبك؟` },
     { say: 'تمام بحجزلك.', tool: 'book_engineer_meeting', start: `${tomorrow} 12:00`, args: { start: `${tomorrow} 12:00` } },
-    { say: 'تم الحجز، شكراً إلك. مع السلامة.', tool: 'end_call' }
+    { say: 'تم الحجز، شكراً إلك. في أي استفسار ثاني؟' },
+    { say: 'تمام، إذا كل شي واضح بنختم المكالمة.', },
+    { say: 'شكراً إلك، مع السلامة.', tool: 'end_call' }
   ];
   fake('post', /openrouter\.ai/, (req) => {
     const sys = JSON.stringify(req.body.messages?.[0] || req.body.system || '');
     let content;
-    if (/You are the CUSTOMER/.test(sys)) content = 'عندي عيادة أسنان وبدي أبدأ هالشهر';
-    else if (/محلل مبيعات/.test(sys)) content = JSON.stringify({ business_type: 'عيادة أسنان', team_size: '6', timeline: 'هذا الشهر', decision_maker: 'نعم', buying_probability: 88, classification: 'Hot', qualified: true, summary: 'جاهز.', next_step: 'اجتماع المهندس' });
+    if (/You are the CUSTOMER/.test(sys)) {
+      const dialog = JSON.stringify(req.body.messages || []);
+      content = /12:00|الثانية عشرة|اتناش/.test(dialog)
+        ? 'الساعة 12:00 مناسبة، وأنا صاحب العيادة وبدي أبدأ هالشهر.'
+        : 'عندي عيادة أسنان، ورسائل العملاء بتضيع بالليل. أنا صاحب القرار وجاهز أبدأ هالشهر وبدي أقابل المهندس.';
+    }
+    else if (/محلل مبيعات/.test(sys)) content = JSON.stringify({ business_type: 'عيادة أسنان', identified_problem: 'رسائل العملاء تضيع بالليل', team_size: '6', timeline: 'هذا الشهر', decision_maker: 'نعم، أنا صاحب العيادة', buying_probability: 88, classification: 'Hot', qualified: true, summary: 'جاهز.', next_step: 'اجتماع المهندس' });
     else content = JSON.stringify(assistant.shift() || { say: 'تمام' });
     return { choices: [{ message: { content } }] };
   });
@@ -45,7 +54,7 @@ test('a full rehearsal: questions, booking with the engineer, verdict and every 
   const done = rehearsal.get(job.id);
   assert.equal(done.status, 'done', done.error);
   assert.deepEqual(done.tools.map(t => t.tool), ['get_free_times', 'book_engineer_meeting', 'end_call']);
-  assert.equal(done.tools[1].result.booked, true);
+  assert.equal(done.tools[1].result.booked, true, JSON.stringify({ tools: done.tools, transcript: done.transcript, analysis: done.analysis }));
   assert.equal(done.saved.ai_call_qualified, true);
   assert.equal(done.saved.handed_to_sales, true);
   assert.ok(done.saved.appointment_label, 'engineer meeting booked');

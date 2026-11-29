@@ -1,9 +1,9 @@
 /**
  * Booking rehearsal (admin test) for the chat bot's Google Calendar booking.
  * Runs scripted customers through the real chat pipeline (same code as WhatsApp / Messenger:
- * generateReply → handoff rules → reply → saved state) with the real AI. When Google Calendar is not
- * connected, a simulated calendar is used with known busy times (tomorrow 10:00–12:00 and 14:00–15:00),
- * so every time the bot offers can be checked: never busy, never outside hours, never in the past.
+ * generateReply → handoff rules → reply → saved state) with the real AI. An isolated simulated calendar
+ * with known busy times (tomorrow 10:00–12:00 and 14:00–15:00) is used even when Google Calendar is
+ * connected, so every offered time is checked without reading or writing a real calendar.
  * Test conversations (channel "simulator_booking") are deleted afterwards and never alert the team.
  */
 const crypto = require('crypto');
@@ -86,9 +86,12 @@ async function run(id, key) {
   const cal = require('./calendarService');
   try {
     let conv = storageService.saveConversation({
-      channel: 'simulator_booking', external_user_id: `booking_${id}`, customer_name: sc.name, lead_stage: 'new', is_bot_active: true, rehearsal_calendar: sc.calendar !== false
+      channel: 'simulator_booking', external_user_id: `booking_${id}`, customer_name: sc.name, lead_stage: 'qualified', is_bot_active: true,
+      ai_call_status: 'completed', ai_call_qualified: true, ai_call_summary: 'تأهيل تجريبي ناجح؛ اختبار مسار الحجز بعد المكالمة.',
+      rehearsal_calendar: true, rehearsal_no_calendar: sc.calendar === false
     });
-    job.calendar = cal.isActive() ? 'google' : 'simulated';
+    // This rehearsal tests post-qualification booking only; it must never touch a live calendar.
+    job.calendar = sc.calendar === false ? 'off' : 'simulated';
     const transcript = [];
     const bookings = [];
     const problems = [];

@@ -37,7 +37,14 @@ test.beforeEach(() => {
   fake('post', /openrouter\.ai/, () => ({ choices: [{ message: { content: JSON.stringify(answers.shift()) } }] }));
 });
 
-const conv = () => ({ id: 'c1', channel: 'whatsapp', messages: [], customer_name: 'سامي', customer_phone: '0790000000' });
+const conv = () => ({ id: 'c1', channel: 'whatsapp', messages: [], customer_name: 'سامي', customer_phone: '0790000000', ai_call_status: 'completed', ai_call_qualified: true });
+
+test('a rehearsal uses an isolated mock even when Google Calendar is active', async () => {
+  const block = await cal.promptBlock({ id: 'rehearsal-c1', rehearsal_calendar: true });
+  assert.match(block, /مواعيد الاستشارة المجانية/);
+  assert.equal(cal.mockFor({ id: 'rehearsal-c1', rehearsal_calendar: true }), 'rehearsal-c1');
+  assert.equal(calls.filter(c => /googleapis\.com\/calendar/.test(c.url)).length, 0, 'rehearsal never reads Google Calendar');
+});
 
 test('the AI is only shown the real free times (busy blocks removed, inside the booking hours)', async () => {
   const block = await cal.promptBlock(conv());
@@ -61,6 +68,22 @@ test('a confirmed free time is booked with a Meet link, and the customer gets th
   // The booking is the handoff, and the confirmation (not the generic handoff text) is what is sent.
   assert.equal(crm.shouldHandoff(r), true);
   assert.equal(crm.replyForTurn(null, r, true), r.reply_text);
+});
+
+test('chat cannot show times or book when the qualification call has not passed', async () => {
+  const unqualified = { ...conv(), ai_call_status: 'offered', ai_call_qualified: false };
+  answers = [{ reply_text: 'تم تأكيد موعدك', book_start: `${tomorrow} 12:00`, buying_probability: 95 }];
+  const r = await ai.generateReply(unqualified, 'بكرا الساعة 12 مناسب');
+  assert.equal(inserted.length, 0, 'no event is created');
+  assert.equal(r.appointment, null);
+  assert.equal(r.book_start, null);
+  assert.equal(calls.filter(c => /calendar\/v3/.test(c.url)).length, 0, 'no Calendar read or write is made');
+  assert.match(r.reply_text, /مكالمة التأهيل/);
+  answers = [{ reply_text: 'الأحد 30/11 الساعة 12:00 بناسبك؟', scheduling: true }];
+  const indirect = await ai.generateReply(unqualified, 'بدي أحكي مع المهندس');
+  assert.match(indirect.reply_text, /مكالمة التأهيل/);
+  assert.doesNotMatch(indirect.reply_text, /\d{1,2}:\d{2}|\d{1,2}\/\d{1,2}/, 'model-proposed dates are stripped before qualification');
+  assert.equal(calls.filter(c => /calendar\/v3/.test(c.url)).length, 0, 'the indirect request still does not read Calendar');
 });
 
 test('concurrent bookings of one slot serialize and only one event is created', async () => {

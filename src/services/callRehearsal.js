@@ -15,7 +15,7 @@ const PERSONAS = {
     first: 'مرحبا، وصلني الرابط',
     probes: { 2: 'قبل ما نكمل، كم السعر تقريباً؟', 5: 'وسؤال كمان: بتربطوا النظام مع برنامج Odoo؟' },
     brief: `أنت سامي، صاحب عيادة أسنان اسمها "عيادة الابتسامة" في عمّان (خلدا). عندك 6 موظفين، وبتجيكم حوالي 400 رسالة بالشهر على واتساب وإنستغرام، وبتردوا يدوي من موبايل السكرتيرة، والمشكلة إنه كثير رسائل بتضيع بالليل وبتخسروا حجوزات. بدك نظام يرد فوراً ويحجز مواعيد. بدك تبدأ هالشهر، والميزانية جاهزة إذا السعر معقول، وإنت صاحب القرار. إيميلك sami@smileclinic.jo.
-خلال المكالمة: اسأل مرة "كم السعر؟"، واسأل مرة "بتربطوا مع برنامج Odoo؟". إذا عرض عليك موعد مع المهندس وافق على أول وقت بيقترحه.`
+خلال المكالمة: وضّح إنك جاهز تبدأ وبدك تقابل المهندس، واسأل مرة "كم السعر؟" ومرة "بتربطوا مع برنامج Odoo؟". إذا عرض عليك موعد مع المهندس، وافق صراحةً على أول وقت بيقترحه.`
   },
   not_buyer: {
     name: 'ليث',
@@ -55,9 +55,9 @@ async function run(jobId, personaKey, maxTurns) {
     job.conversation_id = conv.id;
     const session = callService.createSession(storageService.getConversationById(conv.id));
     session.status = 'in_progress'; session.started_at = new Date().toISOString();
-    session.mock_calendar = !require('./calendarService').isActive(); // simulated calendar when Google Calendar is not connected
+    session.mock_calendar = true; // rehearsal sessions must never read or write the live Google Calendar
     callService.save(session);
-    job.calendar = session.mock_calendar ? 'simulated' : 'google';
+    job.calendar = 'simulated';
 
     const system = `${callService.instructions(session, storageService.getConversationById(conv.id), p.lang)}
 

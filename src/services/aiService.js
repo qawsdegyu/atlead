@@ -321,14 +321,16 @@ class AiService {
     const daysSince = lastMsgAt ? Math.floor((Date.now() - new Date(lastMsgAt).getTime()) / 86400000) : 0;
 
     const lang = this.detectLanguage(incomingMessage);
-    // Free consultation times straight from the engineer's Google Calendar (only when connected).
-    const calendarBlock = await calendarService.promptBlock(conversation).catch(() => '');
-    // AI voice call: the qualification stage before the engineer.
+    // AI voice qualification is mandatory before showing or booking engineer slots.
     const callService = require('./callService');
     const callOn = !!(conversation.id && callService.isActive());
-    const callDone = conversation.ai_call_status === 'completed';
-    const callBlock = !callOn ? '' : callDone
-      ? `\nمكالمة الـ AI الصوتية: العميل أجرى المكالمة الصوتية التأهيلية بنجاح. ملخصها: ${conversation.ai_call_summary || '-'}. يمكنك الآن ترتيب وحجز موعد له مع المهندس إذا كان مؤهلاً.\n`
+    const callQualified = conversation.ai_call_status === 'completed' && conversation.ai_call_qualified === true;
+    // The AI only sees real Google Calendar times after this server-side qualification state passes.
+    const calendarBlock = callQualified ? await calendarService.promptBlock(conversation).catch(() => '') : '';
+    const callBlock = !conversation.id ? '' : callQualified
+      ? `\nمكالمة الـ AI الصوتية: اجتاز العميل التأهيل الصوتي بوضوح. ملخصها: ${conversation.ai_call_summary || '-'}. يمكنك الآن ترتيب موعد المهندس من المواعيد الفعلية في التقويم.\n`
+      : !callOn
+        ? `\nالتأهيل الصوتي لم يكتمل أو لم يثبت جاهزية العميل. التقويم محجوب لهذا العميل. لا تحجز ولا تعرض وقتاً. وضّح بلطف أن مكالمة التأهيل الصوتية شرط قبل موعد المهندس، لكن رابط المكالمة غير متاح حالياً؛ اطلب من الفريق ترتيب إرسال الرابط. لا تحول العميل بوصفه مؤهلاً.\n`
       : `
 مكالمة صوتية تأهيلية مع مساعد atlead الذكي (مرحلة إجبارية قبل أي موعد مع المهندس أو صاحب العمل أو المدرب):
 - عندما يطلب العميل حجز موعد، أو اجتماع، أو مكالمة، أو استشارة (سواء مع المهندس، صاحب العمل، المدرب، أو الإدارة)، أو يبدي رغبة في العمل أو الاستفسار عن الأسعار والتفاصيل: ممنوع منعاً باتاً حجز موعد مع المهندس/صاحب العمل مباشرة، وممنوع تحويله لموظف قبل إتمام مكالمة الـ AI الصوتية للتأكد من جديته ورغبته الحقيقية بالعمل وتأهيله!
@@ -374,7 +376,7 @@ ${conversation.handoff_at ? `- مهم: العميل تحوّل لموظف الم
 7. لا تخمّن أبداً: جاوب فقط من المرجع الرسمي وبيانات العميل. إذا المعلومة مش موجودة بالمرجع، قل بوضوح إنها بدها تأكيد من الفريق واعرض إنهم يتواصلوا معه — لا تخترع.
 8. الأرقام: ممنوع تذكر أي رقم (سعر، تكلفة، نسبة، مدة تنفيذ، عدد عملاء، نتائج) إلا إذا كان مكتوب حرفياً بالمرجع. الأسعار تحديداً: لا سعر ولا رينج ولا "يبدأ من" — السعر بيتحدد بعد الاستشارة المجانية.
 9. سيكولوجية البيع: لا تتحدث كبوت ولا تكرر عبارات معلبة؛ ركز على قيمة الحل للعميل (زيادة مبيعات، رد فوري 24/7، منع ضياع الزبائن للمنافسين).
-${callBlock}${calendarBlock}${!calendarBlock && (!callOn || callDone) && !conversation.requested_meeting_time ? `
+${callBlock}${calendarBlock}${!calendarBlock && (!conversation.id || callQualified) && !conversation.requested_meeting_time ? `
 طلب استشارة أو اجتماع (التقويم غير مربوط حالياً):
 - إذا طلب العميل استشارة أو اجتماع أو موعد: رحّب بطلبه واسأله سؤالاً واحداً: أي يوم ووقت بناسبه؟ وضع "scheduling": true (بدون تحويل للموظف بعد).
 - لما يحدد يوم أو وقت: ضع "requested_time": "اليوم والوقت كما قاله العميل" — النظام يسجّل الطلب ويبلّغ الفريق ليأكد الموعد معه. لا تقل إن الموعد تأكد.
@@ -424,17 +426,21 @@ Your previous answer was in Arabic. The customer writes in English — return th
         result.grounding_fixed = true;
       }
 
-      // Check if customer wants a meeting / call / consultation with engineer, trainer, owner, etc.
-      const wantsMeeting = /(احجز|أحجز|نحجز|حجز\s*(موعد|استشار|اجتماع|مكالم)|(بدي|بدنا|ممكن|حابب|بحب)\s*(موعد|استشار|اجتماع|مكالم|أحكي مع المهندس|أحكي مع صاحب العمل|أحكي مع المدرب)|استشار[ةه]\s*مجاني[ةه]|موعد\s*مع\s*(المهندس|صاحب العمل|المدرب)|\bbook (a|an|the)\b|\bschedule (a|an)\b|appointment with|meeting with|free consultation|\bbook\b.*\b(meeting|call|consultation|appointment)\b)/i.test(incomingMessage);
+      // Require booking intent, not a mere mention of an appointment/consultation in an FAQ.
+      const isCalendarRequest = (text) => /(?:احجز|نحجز|حجز|بدي.{0,24}(?:احجز|موعد|اجتماع|استشاره|مقابله|المهندس|المدرب)|اريد.{0,24}(?:موعد|اجتماع|استشاره|مقابله|المهندس)|حاب.{0,24}(?:موعد|اجتماع|استشاره|مقابله|المهندس)|موعد.{0,16}مع|موعد.{0,16}(?:للمهندس|للمدرب|لصاحب|للفريق)|اجتماع.{0,16}مع|اجتماع.{0,16}(?:للمهندس|للمدرب|لصاحب|للفريق)|مواعيد?.{0,20}(?:متاح|فاضي|شاغر)|(?:الاوقات|اوقات|وقت).{0,20}(?:متاح|فاضي|شاغر)|متى.{0,24}(?:المهندس|نلتقي|نجتمع|احكي مع)|(?:book|schedule).{0,24}(?:appointment|meeting|consultation)|(?:appointment|meeting)\s+with|(?:available\s+(?:times|slots)|what\s+times|do\s+you\s+have\s+(?:any\s+)?(?:available\s+)?(?:times|slots)|when\s+can\s+we\s+(?:meet|talk)))/i.test(this.normalizeQuestion(text));
+      const asksCalendar = isCalendarRequest(incomingMessage);
+      const priorCalendarRequest = (conversation.messages || []).some(m => m.sender === 'customer' && isCalendarRequest(m.content || ''));
+      const givesMeetingTime = /(\d{1,2}:\d{2}|\d{1,2}\s*(?:am|pm|الصبح|الصباح|الظهر|العصر|المسا|مساء|بالليل)|\b(?:today|tomorrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b|اليوم|بكرا|بكره|بعد بكرا|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت)/i.test(incomingMessage);
+      const replyMentionsSlot = /(\d{1,2}:\d{2}|\d{1,2}\/\d{1,2})/.test(result.reply_text || '') && /(موعد|مواعيد|متاح|متاحة|اجتماع|استشار|meeting|appointment|available|slot)/i.test(result.reply_text || '');
+      const wantsMeeting = asksCalendar || (priorCalendarRequest && givesMeetingTime) || replyMentionsSlot || !!result.scheduling || !!result.consultation_requested || !!result.appointment;
 
       // Also check if customer agreed to a call after the bot previously proposed it:
       const lastBotMsg = (conversation.messages || []).filter(m => m.sender === 'bot').slice(-1)[0]?.content || '';
       const botAskedForCall = /(مكالمة|مساعدنا الذكي|رابط المكالمة|مكالمة قصيرة|شو رأيك)/i.test(lastBotMsg);
       const customerAgreed = /^(اه|أه|اي|أي|تمام|أوك|اوك|يلا|موافق|أكيد|اكيد|ماشي|نعم|ياريت|جاهز|يس|yes|ok|sure|deal|done)[\s.!,]*$/i.test(incomingMessage.trim()) || /(موافق|يلا|ابعث|أرسل|ارسل|هات|تمام|ماشي|رابط|الرابط)/i.test(incomingMessage);
 
-      // MANDATORY QUALIFICATION: If AI call is active and not completed yet, the bot MUST send the AI call link
-      // before booking any appointment with engineer/owner/trainer.
-      if (callOn && !callDone && (wantsMeeting || (botAskedForCall && customerAgreed) || result.offer_ai_call || result.consultation_requested || result.appointment || result.book_start || result.requested_time)) {
+      // MANDATORY QUALIFICATION: only a completed call with explicit qualified=true unlocks Calendar.
+      if (callOn && !callQualified && (wantsMeeting || (botAskedForCall && customerAgreed) || result.offer_ai_call || result.consultation_requested || result.appointment || result.book_start || result.requested_time)) {
         const wantsHumanRep = /(موظف|خدمة العملاء|إنسان|شخص|بشري|مندوب)/i.test(incomingMessage) && result.handoff_triggered;
         if (!wantsHumanRep) {
           result.offer_ai_call = true;
@@ -447,8 +453,46 @@ Your previous answer was in Arabic. The customer writes in English — return th
         }
       }
 
+      // A completed but unqualified call is not a pass; a fresh link restarts qualification.
+      if (callOn && !callQualified && wantsMeeting) {
+        result.offer_ai_call = true;
+        result.appointment = null;
+        result.book_start = null;
+        result.requested_time = null;
+        result.consultation_requested = false;
+        result.handoff_triggered = false;
+        result.scheduling = true;
+          result.reply_text = lang === 'en'
+            ? 'Before I can arrange an engineer meeting, please use this quick voice call so we can confirm your business needs and readiness:'
+            : 'قبل ترتيب موعد مع المهندس، خلينا نكمل مكالمة صوتية سريعة للتأكد من احتياجك وجاهزية طلبك:';
+      }
+
+      // No model response, requested time, or stale status may bypass the qualification requirement.
+      const attemptedBooking = !!(result.appointment || result.book_start || result.requested_time);
+      if (conversation.id && !callQualified && (wantsMeeting || attemptedBooking)) {
+        result.appointment = null;
+        result.book_start = null;
+        result.requested_time = null;
+        result.consultation_requested = false;
+        result.handoff_triggered = false;
+        result.scheduling = true;
+        if (callOn) {
+          result.offer_ai_call = true;
+          result.ai_call_offered = true;
+          result.reply_text = lang === 'en'
+            ? 'Before I can arrange an engineer meeting, please complete this quick voice qualification call:'
+            : 'قبل ترتيب موعد المهندس، يرجى إكمال مكالمة صوتية سريعة للتأكد من احتياجك وجاهزية طلبك:';
+        } else {
+          result.offer_ai_call = false;
+          result.ai_call_offered = false;
+          result.reply_text = lang === 'en'
+            ? 'An AI voice qualification call is required before I can arrange an engineer meeting, but its link is unavailable right now. Please contact us later for the link; I cannot show times or book before the call.'
+            : 'مكالمة التأهيل الصوتية شرط قبل ترتيب موعد المهندس، لكن رابطها غير متاح حالياً. تواصل معنا لاحقاً للحصول على الرابط؛ لا يمكنني عرض الأوقات أو الحجز قبل إتمام المكالمة.';
+        }
+      }
+
       // The voice call link (a private page on this site).
-      if (callOn && !callDone && result.offer_ai_call) {
+      if (callOn && !callQualified && result.offer_ai_call) {
         const session = callService.createSession(conversation);
         const link = callService.publicUrl(session.token);
         if (!result.reply_text || /(مهند|الموظف|المهندس|فريقنا)\s*رح\s*يتواصل/i.test(result.reply_text) || (botAskedForCall && customerAgreed)) {
@@ -465,7 +509,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
       }
       // No calendar and no AI call (or AI call already completed): never jump straight to the handoff on "I want a consultation".
       // Ask for the customer's preferred time first, record it, then the team confirms it.
-      if (!calendarBlock && (!callOn || callDone) && !conversation.requested_meeting_time) {
+      if (!calendarBlock && (!conversation.id || callQualified) && !conversation.requested_meeting_time) {
         const lastBot = [...(conversation.messages || [])].reverse().find(m => m.sender === 'bot')?.content || '';
         const askedTime = /(أي يوم|اي يوم|أي وقت|اي وقت|يوم ووقت|الوقت اللي|which day|what time|which time|when suits|when works)/i.test(lastBot);
         const saysTime = /(\d{1,2}(:\d{2})?|بكرا|بكره|بعد بكرا|اليوم|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت|الصبح|الظهر|العصر|المسا|بالليل|tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|am|pm)/i.test(incomingMessage);
@@ -650,13 +694,13 @@ Your previous answer was in Arabic. The customer writes in English — return th
     const callService = require('./callService');
     const calendarService = require('./calendarService');
     const callOn = !!(conversation.id && callService.isActive());
-    const callDone = conversation.ai_call_status === 'completed';
+    const callQualified = conversation.ai_call_status === 'completed' && conversation.ai_call_qualified === true;
 
     // 0. If the bot asked for a preferred day/time and the customer provided a time:
     const lastBotMsg = [...(conversation.messages || [])].reverse().find(m => m.sender === 'bot')?.content || '';
     const askedTime = /(أي يوم|اي يوم|أي وقت|اي وقت|يوم ووقت|الوقت اللي|which day|what time|which time)/i.test(lastBotMsg);
     const saysTime = /(\d{1,2}(:\d{2})?|بكرا|بكره|بعد بكرا|اليوم|الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت|الصبح|الظهر|العصر|المسا|بالليل|tomorrow|today)/i.test(t);
-    if (askedTime && saysTime) {
+    if (askedTime && saysTime && (!conversation.id || callQualified)) {
       return {
         reply_text: `تمام، سجّلت طلبك للاستشارة: ${text.trim()}. رح يتواصل معك م. مهند من قسم المبيعات لتأكيد الموعد وترتيب الاجتماع. شكراً لاهتمامك!`,
         lead_stage: 'qualified',
@@ -704,7 +748,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
 
     if (wantsMeeting || agreementTriggers.some(trigger => t.includes(trigger))) {
       // 1. Mandatory qualification: AI call must come first if not done
-      if (callOn && !callDone) {
+      if (callOn && !callQualified) {
         const session = callService.createSession(conversation);
         const link = callService.publicUrl(session.token);
         return {
@@ -719,8 +763,22 @@ Your previous answer was in Arabic. The customer writes in English — return th
         };
       }
 
-      // 2. Call is done or call not active: schedule engineer meeting
-      if (callDone || wantsMeeting) {
+      // An unavailable call link is not permission to skip qualification or collect a meeting time.
+      if (conversation.id && !callQualified) {
+        return {
+          reply_text: 'مكالمة التأهيل الصوتية شرط قبل ترتيب موعد المهندس، لكن رابطها غير متاح حالياً. لا أستطيع تأكيد موعد قبل إتمام التأهيل؛ يرجى المحاولة لاحقاً.',
+          scheduling: true,
+          lead_stage: conversation.lead_stage || 'discovery',
+          classification: conversation.classification || 'Warm',
+          buying_probability: Number(conversation.interest_score) || 40,
+          handoff_triggered: false,
+          requested_time: null,
+          consultation_requested: false
+        };
+      }
+
+      // 2. Qualification is complete: schedule engineer meeting
+      if (callQualified || wantsMeeting) {
         return {
           reply_text: `أهلاً بك ${conversation.customer_name ? conversation.customer_name + '! ' : ''}يسعدنا جداً ترتيب موعد الاستشارة مع المهندس لمتابعة كافة التفاصيل. أي يوم ووقت بناسبك لننسق الاجتماع معك؟`,
           scheduling: true,

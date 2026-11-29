@@ -1,5 +1,4 @@
-// The WhatsApp case: "بدي احجز استشاره مجانيه" with no calendar connected and the AI call off.
-// The bot must ask for a day and time, record it, and only then hand over (team confirms).
+// No calendar and no AI-call link: the bot must not collect a time, confirm a booking or hand off.
 const { fake, reset } = require('./helpers');
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -8,7 +7,6 @@ const storage = require('../src/services/storageService');
 const ai = require('../src/services/aiService');
 const crm = require('../src/services/crmService');
 const replyEngine = require('../src/services/replyEngine');
-const sheets = require('../src/services/googleSheetsService');
 
 let answers;
 test.beforeEach(() => {
@@ -33,35 +31,41 @@ async function say(conv, text) {
   return { reply, handoff };
 }
 
-test('"بدي احجز استشاره مجانيه": asks for a day and time instead of the instant handoff, then records it', async () => {
+test('"بدي احجز استشاره مجانيه": blocks time collection and handoff when the qualification link is unavailable', async () => {
   let conv = storage.saveConversation({ channel: 'whatsapp', external_user_id: '962780900000', customer_name: 'operix' });
   // The model wants to hand off straight away (what happened on WhatsApp).
   answers = [{ reply_text: 'تمام', handoff_triggered: true, buying_probability: 90 }];
   const first = await say(conv, 'بدي احجز استشاره مجانيه');
   assert.equal(first.handoff, false, 'no instant handoff');
-  assert.match(first.reply, /أي يوم ووقت/);
+  assert.match(first.reply, /مكالمة التأهيل/);
+  assert.match(first.reply, /(?:الرابط|رابطها) غير متاح/);
+  assert.doesNotMatch(first.reply, /أي يوم ووقت|\d{1,2}:\d{2}/, 'no time is requested or offered');
   assert.doesNotMatch(first.reply, /رح يتواصل معك/);
 
   answers = [{ reply_text: 'ممتاز', buying_probability: 85 }];
   const second = await say(conv, 'يوم الأحد الساعة 11 الصبح');
-  assert.equal(second.handoff, true, 'now the team is told');
-  assert.match(second.reply, /سجّلت طلبك للاستشارة المجانية: يوم الأحد الساعة 11 الصبح/);
+  assert.equal(second.handoff, false, 'the requested time is not handed to the engineer before qualification');
+  assert.match(second.reply, /مكالمة التأهيل/);
+  assert.doesNotMatch(second.reply, /سجّلت طلبك|تم تأكيد|محجوز/);
   conv = storage.getConversationById(conv.id);
-  assert.equal(conv.requested_meeting_time, 'يوم الأحد الساعة 11 الصبح');
-  assert.match(conv.handoff_reason, /الوقت المطلوب: يوم الأحد الساعة 11 الصبح/);
-  const lead = storage.getLeads().find(l => l.conversation_id === conv.id);
-  assert.ok(sheets.leadToRow(lead).some(v => /مطلوب \(يحتاج تأكيد\): يوم الأحد/.test(v)), 'in Google Sheets');
+  assert.ok(!conv.requested_meeting_time);
+  assert.ok(!conv.handoff_at);
 });
 
-test('English: same flow', async () => {
+test('English booking request is gated and a supplied time is not stored before qualification', async () => {
   const conv = storage.saveConversation({ channel: 'whatsapp', external_user_id: '962780900001', customer_name: 'Sam' });
   answers = [{ reply_text: 'Sure', handoff_triggered: true, buying_probability: 90 }];
   const first = await say(conv, 'I want to book a free consultation');
   assert.equal(first.handoff, false);
-  assert.match(first.reply, /Which day and time/);
+  assert.match(first.reply, /voice qualification call/i);
+  assert.match(first.reply, /link is unavailable/i);
+  assert.doesNotMatch(first.reply, /Which day and time/);
   answers = [{ reply_text: 'Great' }];
   const second = await say(conv, 'Sunday at 11 am');
-  assert.match(second.reply, /noted your request for a free consultation: Sunday at 11 am/);
+  assert.equal(second.handoff, false);
+  assert.match(second.reply, /voice qualification call/i);
+  assert.doesNotMatch(second.reply, /noted your request|confirmed/i);
+  assert.equal(storage.getConversationById(conv.id).requested_meeting_time, undefined);
 });
 
 test('a message mentioning Facebook is not mistaken for a booking request', async () => {

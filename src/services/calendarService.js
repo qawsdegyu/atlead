@@ -188,11 +188,11 @@ class CalendarService {
   }
 
   /**
-   * Rehearsals only: a test conversation (rehearsal_calendar) gets a simulated calendar when Google
-   * Calendar is not connected. Known busy blocks tomorrow 10:00–12:00 and 14:00–15:00 (Amman), plus
-   * whatever that rehearsal booked. Nothing is ever written to a real calendar.
+   * Rehearsals always use an isolated simulated calendar, even when Google Calendar is connected.
+   * Known busy blocks tomorrow 10:00–12:00 and 14:00–15:00 (Amman), plus whatever that rehearsal
+   * booked. Nothing is ever read from or written to a real calendar.
    */
-  mockFor(conv) { return !!(conv && conv.rehearsal_calendar && !this.isActive()) ? conv.id || 'rehearsal' : null; }
+  mockFor(conv) { return conv && conv.rehearsal_calendar ? conv.id || 'rehearsal' : null; }
 
   mockBusy(mock) {
     const cfg = this.getConfig();
@@ -276,6 +276,7 @@ class CalendarService {
 
   /** Text block for the AI: the only times it may offer. */
   async promptBlock(conv = {}) {
+    if (conv.rehearsal_no_calendar) return '';
     const mock = this.mockFor(conv);
     if (!this.isActive() && !mock) return '';
     const cfg = this.getConfig();

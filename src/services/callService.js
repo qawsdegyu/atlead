@@ -6,8 +6,8 @@
  * 2. On that page the customer talks by voice with the AI (OpenAI Realtime over WebRTC, or
  *    browser speech recognition/synthesis in fallback mode; only transcript and bounded speech
  *    estimates are persisted, never a raw recording).
- * 3. The AI asks the qualification questions, answers only from the company files, and when the
- *    customer wants to go ahead it books the engineer meeting in Google Calendar (tools below).
+ * 3. The AI verifies a real business, a relevant problem, decision authority, and explicit intent.
+ *    Only then may the server reveal available times or book a customer-confirmed Calendar slot.
  * 4. When the call ends, the whole transcript is analysed: every detail the customer gave is saved
  *    on the customer (dashboard, Supabase, Google Sheets), the team is told, and the customer gets
  *    a written summary in the chat.
@@ -240,8 +240,8 @@ class CallService {
 - اسأل بلطف عما إذا كان هو صاحب القرار أو يوجد شركاء يفضّل حضورهم بالاجتماع، ومتى يرغب بالبدء.
 
 المرحلة 5: عرض المواعيد وحجز الاجتماع مع المهندس (Action & Booking)
-- إذا العميل مهتم وجاد: اعرض عليه فكرة الاجتماع مع المهندس.
-${calendarOn ? `- عند موافقته: (1) استخدم get_free_times لقراءة المواعيد المتاحة. (2) اقترح وقتين أو ثلاثة فقط من النتيجة. (3) عندما يختار وقتاً صريحاً، استخدم book_engineer_meeting بنفس الوقت. (4) أكّد له الموعد وأخبره أن رابط الاجتماع وGoogle Meet سيصله فوراً بالمحادثة.` : '- إذا التقويم غير مربوط: قل إن المهندس رح يتواصل معه لتنسيق الموعد المناسب.'}
+- لا تعرض موعداً ولا تستدعِ أدوات التقويم إلا بعد توثيق نشاط تجاري حقيقي، ومشكلة واضحة يحلها atlead، وأن المتحدث صاحب القرار أو مفوض عنه، وأنه عبّر بنفسه عن نية واضحة للبدء أو مقابلة المهندس. لا تعتبر الفضول أو التردد أو طلب معرفة عامة تأهيلاً.
+${calendarOn ? `- بعد اكتمال التأهيل فقط: (1) استخدم get_free_times لقراءة الأوقات المتاحة فعلياً. (2) اقترح وقتين أو ثلاثة فقط من النتيجة. (3) انتظر اختيار العميل الصريح لوقت سبق أن ذكرته له. (4) استخدم book_engineer_meeting بنفس الوقت بعد الاختيار. (5) أكّد الموعد فقط بعد نجاح الحجز الفعلي.` : '- إذا التقويم غير مربوط: قل إن المهندس رح يتواصل معه لتنسيق الموعد المناسب.'}
 - في ختام المكالمة: لخّص الخطوة القادمة، اشكره بود، واستخدم end_call.
 ${cfg.extra_questions ? `أسئلة إضافية من الإدارة:\n${cfg.extra_questions}\n` : ''}
 قواعد إلزامية:
@@ -260,12 +260,12 @@ ${String(knowledge.groundingText() || '').slice(0, 14000)}`;
     return [
       {
         type: 'function', name: 'get_free_times',
-        description: 'Get the free times in the engineer\'s calendar for the online meeting (Amman time).',
+        description: 'Only after the customer is verified as a hot, qualified lead, get real free times from the engineer\'s calendar (Amman time).',
         parameters: { type: 'object', properties: {}, additionalProperties: false }
       },
       {
         type: 'function', name: 'book_engineer_meeting',
-        description: 'Book the online meeting with the engineer at a time the customer clearly agreed to. Use a time from get_free_times.',
+        description: 'Only for an explicitly qualified, hot lead who clearly selected one of the exact times you offered from get_free_times.',
         parameters: {
           type: 'object',
           properties: { start: { type: 'string', description: 'Local Amman time, format YYYY-MM-DD HH:MM' } },
@@ -384,6 +384,8 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     let prompt = said ? `العميل: ${said}` : '(بداية المكالمة: رحّب بالعميل باسمه إن كان معروفاً، عرّف بنفسك، واطلب إذنه بكم سؤال سريع.)';
     const ai = require('./aiService');
     let out = { say: '', end: false };
+    let offeredSlots = [];
+    let offeredSlotText = '';
     const used = [];
     for (let step = 0; step < 4; step++) {
       const last = step === 3; // after 3 tool calls, the model must speak
@@ -401,6 +403,8 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
         prompt += `\n\n[نتيجة ${tool}]: ${JSON.stringify(result)}\nالآن قل للعميل الرد المناسب (say).`;
         continue;
       }
+      offeredSlots = tool === 'end_call' ? [] : this.offeredSlotsIn(r.say, this.get(token).free_slots);
+      offeredSlotText = offeredSlots.length ? String(r.say || '').slice(0, 600) : '';
       out = { say: this.speakable(r.say), end: tool === 'end_call' };
       if (out.end) { await this.tool(token, 'end_call'); used.push({ tool: 'end_call', args: {}, result: { ok: true } }); }
       break;
@@ -411,7 +415,7 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     const after = this.get(token);
     after.turns = (after.turns || 0) + 1;
     this.save(after);
-    if (out.say) this.addTranscript(token, [{ role: 'assistant', text: out.say }]);
+    if (out.say) this.addTranscript(token, [{ role: 'assistant', text: out.say, offered_slots: offeredSlots, offered_slot_text: offeredSlotText }]);
     return out;
   }
 
@@ -585,7 +589,14 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
       if (!text || have.has(id)) continue;
       have.add(id);
       const speechReview = role === 'customer' ? normalizeSpeechReview(text, l?.speech_review, s.mode) : null;
-      s.transcript.push({ id, role, text, at: new Date().toISOString(), ...(speechReview ? { speech_review: speechReview } : {}) });
+      const offeredSlots = role === 'assistant' && Array.isArray(l?.offered_slots)
+        ? l.offered_slots.filter(start => (s.free_slots || []).some(slot => slot.start === start)).slice(0, 6)
+        : [];
+      s.transcript.push({
+        id, role, text, at: new Date().toISOString(),
+        ...(speechReview ? { speech_review: speechReview } : {}),
+        ...(offeredSlots.length ? { offered_slots: offeredSlots, offered_slot_text: String(l.offered_slot_text || text).slice(0, 600) } : {})
+      });
     }
     s.last_activity_at = new Date().toISOString();
     return this.save(s);
@@ -601,25 +612,50 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     if (session.mock_calendar) return this.mockTool(session, conv, name, args);
     if (name === 'get_free_times') {
       if (!cal.isActive()) return { available: false, note: 'Calendar is not connected. Tell the customer the engineer will contact them to fix a time.' };
+      const qualification = await this.checkBookingQualification(session, conv);
+      if (!qualification.qualified) {
+        this.save(session);
+        return {
+          available: false,
+          qualification_required: true,
+          note: 'No engineer times were shown. Continue the conversation politely and clarify the customer\'s real business, the problem they need solved, whether they can decide or represent the decision maker, and whether they clearly intend to start or meet the engineer. Curiosity or uncertainty is not qualification. Do not claim a meeting is available or booked.'
+        };
+      }
       const slots = await cal.suggestions(6).catch(() => []);
       session.free_times_checked_at = new Date().toISOString();
+      session.free_slots = slots.map(d => ({ start: this.localKey(d, cal), label_ar: cal.label(d, 'ar'), label_en: cal.label(d, 'en') }));
       this.save(session);
       return {
         available: slots.length > 0,
         timezone: 'Asia/Amman',
-        slots: slots.map(d => ({ start: this.localKey(d, cal), label_ar: cal.label(d, 'ar'), label_en: cal.label(d, 'en') })),
-        note: 'Offer two or three of these. Each slot is the start of a free block; times later in the same block are also fine.'
+        slots: session.free_slots,
+        note: 'Offer two or three exact times from this list and wait for the customer to select one before booking. Do not invent, combine, or substitute times.'
       };
     }
     if (name === 'book_engineer_meeting') {
       if (!cal.isActive()) return { booked: false, note: 'Calendar is not connected. Tell the customer the engineer will contact them.' };
-      // Never a time out of thin air: free times must be read and offered first.
-      if (!session.free_times_checked_at) {
-        return { booked: false, note: 'Not booked. First call get_free_times, offer two or three of those times, and wait until the customer clearly agrees to one.' };
+      if (!session.free_times_checked_at || !Array.isArray(session.free_slots) || !session.free_slots.length) {
+        return { booked: false, note: 'Not booked. First verify the customer is qualified, then call get_free_times, offer two or three returned times, and wait for the customer to select one.' };
+      }
+      const start = String(args.start || '').trim();
+      if (!session.free_slots.some(slot => slot.start === start)) {
+        return { booked: false, note: 'Not booked. The requested time is not one of the exact times returned from Google Calendar. Offer only a returned free time.' };
+      }
+      if (!this.customerConfirmedOfferedSlot(session, start, cal)) {
+        return { booked: false, note: 'Not booked. The customer has not clearly selected that exact time after you offered it. State two or three exact free times and ask which one suits them.' };
+      }
+      const qualification = await this.checkBookingQualification(session, conv);
+      if (!qualification.qualified) {
+        this.save(session);
+        return {
+          booked: false,
+          qualification_required: true,
+          note: 'Not booked: the customer is not yet verified as a hot, qualified lead. Continue discovery; clarify business, problem, decision authority, and clear intent. Do not pressure or promise an appointment.'
+        };
       }
       const said = session.transcript.filter(l => l.role === 'customer').slice(-4).map(l => l.text).join(' ');
       const lang = said ? require('./aiService').detectLanguage(said) : 'ar';
-      const r = await cal.book({ start: args.start, conv, lang });
+      const r = await cal.book({ start, conv, lang });
       if (r.ok) {
         storageService.saveConversation({ id: conv.id, ...r.appointment, consultation_booked: true, consultation_requested: true });
         session.appointment = r.appointment;
@@ -640,19 +676,31 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
    * so the conversation flow (ask → read times → offer → wait → book that exact time) can be checked
    * when Google Calendar is not connected. Nothing is written to any real calendar.
    */
-  mockTool(session, conv, name, args) {
+  async mockTool(session, conv, name, args) {
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Amman', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + 86400000));
     const slots = ['10:00', '12:00', '16:00'].map(t => `${day} ${t}`);
     if (name === 'get_free_times') {
+      const qualification = await this.checkBookingQualification(session, conv);
+      if (!qualification.qualified) {
+        return {
+          available: false,
+          qualification_required: true,
+          note: 'No engineer times were shown. Continue discovery until a real business, relevant problem, decision authority, and clear intent are established.'
+        };
+      }
       session.free_times_checked_at = new Date().toISOString();
-      session.mock_offered = slots;
+      session.free_slots = slots.map(start => ({ start, label_ar: `بكرا الساعة ${start.slice(11)}`, label_en: `tomorrow at ${start.slice(11)}` }));
       this.save(session);
-      return { available: true, timezone: 'Asia/Amman', slots: slots.map(s => ({ start: s, label_ar: `بكرا الساعة ${s.slice(11)}`, label_en: `tomorrow at ${s.slice(11)}` })) };
+      return { available: true, timezone: 'Asia/Amman', slots: session.free_slots };
     }
     if (name === 'book_engineer_meeting') {
-      if (!session.free_times_checked_at) return { booked: false, note: 'Not booked. First call get_free_times, offer two or three of those times, and wait until the customer clearly agrees to one.' };
+      if (!session.free_times_checked_at || !Array.isArray(session.free_slots) || !session.free_slots.length) return { booked: false, note: 'Not booked. First qualify the customer, call get_free_times, offer two or three of those times, and wait until the customer clearly agrees to one.' };
       const start = String(args.start || '').trim();
-      if (!slots.includes(start)) return { booked: false, message: `${start} is not one of the free times. Offer: ${slots.join(', ')}` };
+      if (!session.free_slots.some(slot => slot.start === start)) return { booked: false, note: `${start} is not one of the offered free times. Offer a returned time.` };
+      const cal = require('./calendarService');
+      if (!this.customerConfirmedOfferedSlot(session, start, cal)) return { booked: false, note: 'Not booked. The customer has not clearly selected that exact offered time.' };
+      const qualification = await this.checkBookingQualification(session, conv);
+      if (!qualification.qualified) return { booked: false, qualification_required: true, note: 'Not booked: the customer is not verified as qualified.' };
       const at = require('./calendarService')._zoned(start.slice(0, 10), Number(start.slice(11, 13)) * 60 + Number(start.slice(14, 16)), 'Asia/Amman');
       const appointment = { appointment_at: at.toISOString(), appointment_label: `بكرا الساعة ${start.slice(11)} (تجريبي)`, appointment_link: 'https://meet.google.com/rehearsal-only', appointment_event_id: 'rehearsal' };
       storageService.saveConversation({ id: conv.id, ...appointment, consultation_booked: true });
@@ -690,8 +738,9 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     this.save(s);
 
     const conv = storageService.getConversationById(s.conversation_id);
-    let analysis = null;
-    try { analysis = await this.analyze(s, conv || {}); } catch (e) { console.error('[Call] analysis failed:', e.message); }
+    const fingerprint = this.customerTranscriptFingerprint(s);
+    let analysis = s.booking_qualification?.fingerprint === fingerprint ? s.booking_qualification.analysis : null;
+    try { if (!analysis) analysis = await this.analyze(s, conv || {}); } catch (e) { console.error('[Call] analysis failed:', e.message); }
     s.analysis = analysis;
     s.status = 'completed';
     this.save(s);
@@ -750,7 +799,11 @@ customer_name, company_name, job_title, location, business_type, team_size, mont
     if (!['Hot', 'Warm', 'Cold'].includes(clean.classification)) clean.classification = clean.buying_probability >= 70 ? 'Hot' : clean.buying_probability >= 40 ? 'Warm' : 'Cold';
     // The three signals must agree, otherwise the safe answer wins (no false "ready to buy").
     if (!clean.buying_probability) clean.buying_probability = { Hot: 80, Warm: 50, Cold: 15 }[clean.classification];
-    clean.qualified = (clean.qualified === true || clean.qualified === 'true') && clean.classification !== 'Cold' && clean.buying_probability >= 50;
+    clean.qualified = this.isQualifiedForEngineer(clean, session, conv);
+    if (!clean.qualified && clean.classification === 'Hot') {
+      clean.classification = 'Warm';
+      clean.buying_probability = Math.min(clean.buying_probability, 69);
+    }
     // "Meeting booked" only when the calendar really has it.
     const booked = !!session.appointment?.appointment_label;
     const saysBooked = /محجوز|تم (ال)?حجز|حجزنا|booked/i.test(`${clean.next_step || ''} ${clean.summary || ''}`);
@@ -759,6 +812,64 @@ customer_name, company_name, job_title, location, business_type, team_size, mont
       clean.summary = String(clean.summary || '').replace(/[^.]*?(تم (ال)?اتفاق على حجز|تم (ال)?حجز|محجوز)[^.]*\.?/g, '').trim();
     }
     return clean;
+  }
+
+  isQualifiedForEngineer(analysis, session, conv = {}) {
+    if (!(analysis?.qualified === true || analysis?.qualified === 'true')) return false;
+    if (analysis.classification !== 'Hot' || Number(analysis.buying_probability) < 70) return false;
+    const present = (value) => !!String(value || '').trim() && !/^(غير معروف|غير محدد|لا يوجد|unknown|n\/a|-)$/i.test(String(value).trim());
+    const business = present(analysis.business_type) || present(conv.business_type);
+    const problem = present(analysis.identified_problem) || present(conv.identified_problem);
+    const decision = String(analysis.decision_maker || '').trim();
+    const decisionClear = present(decision)
+      && !/(مش|ليس|لست|غير|ما بعرف|لا|مو صاحب|not\s+(the\s+)?decision|not\s+owner|unknown)/i.test(decision)
+      && /(نعم|ايوه|أيوه|أنا|انا|المالك|صاحب|مدير|مفوّض|مفوض|قرار|yes|owner|founder|director|partner|authorized|decision maker)/i.test(decision);
+    const customerWords = (session?.transcript || []).filter(line => line.role === 'customer').map(line => line.text).join(' ');
+    const clearIntent = /(جاهز|جاهزة|مستعد|مستعدة|بدي.{0,24}(?:أحجز|احجز|موعد|استشارة|أبدأ|ابدا|نبدأ|نشتري|أشتري|نطبق|نشتغل)|حاب(?:ب|ة)?.{0,24}(?:أحجز|موعد|استشارة|نبدأ|نشتري|نطبق|ابدأ)|أريد.{0,24}(?:حجز|موعد|استشارة|أبدأ|البدء)|خلينا.{0,16}(?:نبدأ|نحجز)|موافق.{0,20}(?:موعد|استشارة|نبدأ|نجتمع)|نحجز.{0,20}(?:موعد|استشارة|المهندس)|اجتماع مع المهندس|موعد مع المهندس|ready to (?:start|buy|book|meet)|want to (?:start|buy|book|meet)|let'?s (?:start|book)|schedule (?:a )?(?:meeting|consultation)|book (?:a )?(?:meeting|consultation)|yes.{0,20}(?:meeting|consultation|start))/i.test(customerWords);
+    return business && problem && decisionClear && clearIntent;
+  }
+
+  customerTranscriptFingerprint(session) {
+    const text = (session?.transcript || []).filter(line => line.role === 'customer').map(line => line.text).join('\n');
+    return crypto.createHash('sha256').update(text).digest('hex');
+  }
+
+  async checkBookingQualification(session, conv) {
+    const fingerprint = this.customerTranscriptFingerprint(session);
+    const cached = session.booking_qualification;
+    if (cached?.fingerprint === fingerprint && cached.analysis) {
+      return { qualified: cached.qualified === true && cached.analysis.qualified === true, analysis: cached.analysis };
+    }
+    let analysis = null;
+    try { analysis = await this.analyze(session, conv); } catch (e) { console.warn('[Call] booking qualification failed:', e.message); }
+    const qualified = !!analysis?.qualified && this.isQualifiedForEngineer(analysis, session, conv);
+    session.booking_qualification = {
+      fingerprint,
+      checked_at: new Date().toISOString(),
+      qualified,
+      analysis: analysis || null
+    };
+    this.save(session);
+    return { qualified, analysis };
+  }
+
+  customerConfirmedOfferedSlot(session, start, cal) {
+    const transcript = session?.transcript || [];
+    if (!(session?.free_slots || []).some(slot => slot.start === start)) return false;
+    for (let i = transcript.length - 1; i >= 0; i--) {
+      const line = transcript[i];
+      if (line.role !== 'assistant' || !(line.offered_slots?.includes(start) || cal.offeredIn(line.text).includes(start))) continue;
+      const customerReply = transcript.slice(i + 1).filter(item => item.role === 'customer').at(-1);
+      if (!customerReply) return false;
+      return cal.choiceFrom(customerReply.text, line.offered_slot_text || line.text) === start;
+    }
+    return false;
+  }
+
+  offeredSlotsIn(text, slots = []) {
+    if (!Array.isArray(slots) || !slots.length) return [];
+    const offered = require('./calendarService').offeredIn(String(text || ''));
+    return slots.filter(slot => offered.includes(slot.start)).map(slot => slot.start).slice(0, 6);
   }
 
   async apply(conv, s, a) {

@@ -45,12 +45,17 @@ router.post('/:slug/submit', (req, res) => {
   });
 });
 
-router.get('/:slug/session', (req, res) => {
+router.get('/:slug/session', async (req, res) => {
   const token = tokenFrom(req);
-  const messages = formService.session(req.params.slug, token);
-  if (!messages) return res.status(401).json({ ok: false, error: 'invalid_session' });
-  res.set('Cache-Control', 'no-store');
-  res.json({ ok: true, messages });
+  try {
+    const messages = await formService.session(req.params.slug, token);
+    if (!messages) return res.status(401).json({ ok: false, error: 'invalid_session' });
+    res.set('Cache-Control', 'no-store');
+    return res.json({ ok: true, messages });
+  } catch (err) {
+    console.error('[Forms] session restore failed:', err.message);
+    return res.status(err.message === 'DATABASE_READ_FAILED' ? 503 : 500).json({ ok: false, error: 'session_unavailable' });
+  }
 });
 
 router.post('/:slug/chat', (req, res) => {

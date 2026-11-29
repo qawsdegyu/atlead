@@ -16,7 +16,7 @@ const backupService = require('./backupService');
 // Which sender to use for a conversation's channel.
 function getAdapter(conv) {
   if (!conv) return null;
-  if (conv.channel === 'whatsapp') return require('./whatsappService').getAdapter();
+  if (conv.channel === 'whatsapp' || conv.wa_transport) return require('./whatsappService').getAdapter();
   if (conv.channel === 'instagram_dm' || conv.channel === 'facebook_messenger') return require('./metaService').getAdapter(conv.channel);
   // Phone callers: written follow-ups (meeting link, summary) go to WhatsApp on the same number.
   if (conv.channel === 'phone' && /^\d{8,15}$/.test(String(conv.external_user_id || ''))) {

@@ -182,7 +182,7 @@ class NotificationService {
 
   // Sent once when the bot hands a ready-to-buy customer over to a human.
   async sendHandoffEmail(conv, lead) {
-    const channel = CHANNEL_LABELS[conv.channel] || conv.channel;
+    const channel = CHANNEL_LABELS[conv.wa_transport ? 'whatsapp' : conv.channel] || conv.channel;
     const prob = Number(conv.interest_score) || Number(lead?.buying_probability) || 0;
     const subject = `${String(conv.channel).startsWith('simulator') ? '[تجربة من المحاكي] ' : ''}${conv.assigned_to_name ? `[${conv.assigned_to_name}] ` : ''}🔥 عميل جاهز للتواصل: ${conv.customer_name || 'عميل'} — ${prob}% — ${channel}`;
     const links = this.contactLinks(conv);
@@ -194,6 +194,7 @@ class NotificationService {
       ['الحساب', conv.customer_handle],
       ['نوع النشاط', conv.business_type],
       ['شو طلب', conv.customer_requests],
+      ['إجابات النموذج', Object.entries(conv.form_answers || {}).map(([key, value]) => `${conv.form_answer_labels?.[key] || key}: ${value}`).join('\n')],
       ['المشكلة', conv.identified_problem],
       ['الحل المقترح', conv.proposed_solution],
       ['نسبة الشراء', `${prob}%`],
@@ -238,7 +239,7 @@ class NotificationService {
     if (Date.now() - last < NEW_MESSAGE_ALERT_COOLDOWN_MS) return null;
     storageService.saveConversation({ id: conv.id, last_human_alert_at: new Date().toISOString() });
 
-    const channel = CHANNEL_LABELS[conv.channel] || conv.channel;
+    const channel = CHANNEL_LABELS[conv.wa_transport ? 'whatsapp' : conv.channel] || conv.channel;
     const links = this.contactLinks(conv);
     const subject = `💬 رسالة جديدة من ${conv.customer_name || 'عميل'} (${channel}) — بانتظار ردك`;
     const html = `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:640px;margin:auto;">

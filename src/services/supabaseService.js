@@ -244,7 +244,7 @@ class SupabaseService {
           local_id: conv.id,
           ...(conv.last_read_at ? { last_read_at: conv.last_read_at } : {}),
           // Consultation booked in Google Calendar (kept in metadata: no schema change needed)
-          profile: Object.fromEntries(['company_name', 'job_title', 'location', 'team_size', 'monthly_volume', 'channels_used', 'current_tools', 'goals', 'budget', 'timeline', 'decision_maker']
+          profile: Object.fromEntries(['company_name', 'job_title', 'location', 'team_size', 'monthly_volume', 'channels_used', 'current_tools', 'goals', 'budget', 'timeline', 'decision_maker', 'form_id', 'form_slug', 'form_title', 'form_answers', 'form_answer_labels', 'form_answer_labels_en', 'form_submitted_at', 'form_source', 'form_chat_started_at', 'form_chat_token_hash']
             .filter(k => conv[k]).map(k => [k, conv[k]])),
           ...(conv.ai_call_status ? { ai_call: { status: conv.ai_call_status, at: conv.ai_call_at || null, duration_sec: conv.ai_call_duration_sec || null, qualified: conv.ai_call_qualified ?? null, summary: conv.ai_call_summary || '', next_step: conv.ai_call_next_step || '', sentiment: conv.ai_call_sentiment || '', token: conv.ai_call_token || null, speech_review: conv.ai_call_speech_review || null } } : {}),
           ...(conv.appointment_at ? { appointment: { at: conv.appointment_at, end: conv.appointment_end || null, label: conv.appointment_label || null, link: conv.appointment_link || null, event_id: conv.appointment_event_id || null, html_link: conv.appointment_html_link || null } } : {})
@@ -582,6 +582,42 @@ class SupabaseService {
       };
     } catch (err) {
       console.error('Supabase fetchConversationWithHistory error:', err.message);
+      return null;
+    }
+  }
+
+  // Find an existing channel conversation by the customer's normalized phone.
+  async fetchConversationByPhone(phone, messageLimit = 100) {
+    const client = this.getClient();
+    if (!client || !phone) return null;
+    try {
+      const { data, error } = await client.from('conversations')
+        .select('channel,external_user_id')
+        .eq('customer_phone', phone)
+        .limit(1)
+        .maybeSingle();
+      if (error || !data) return null;
+      return this.fetchConversationWithHistory(data.channel, data.external_user_id, messageLimit);
+    } catch (err) {
+      console.error('Supabase fetchConversationByPhone error:', err.message);
+      return null;
+    }
+  }
+
+  // Resolve a private form-chat token's local conversation ID against Supabase,
+  // then restore the latest persisted messages and customer profile.
+  async fetchConversationByLocalId(localId, messageLimit = 100) {
+    const client = this.getClient();
+    if (!client || !localId) return null;
+    try {
+      const { data, error } = await client.from('conversations')
+        .select('channel,external_user_id')
+        .eq('local_id', localId)
+        .maybeSingle();
+      if (error || !data) return null;
+      return this.fetchConversationWithHistory(data.channel, data.external_user_id, messageLimit);
+    } catch (err) {
+      console.error('Supabase fetchConversationByLocalId error:', err.message);
       return null;
     }
   }

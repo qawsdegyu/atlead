@@ -56,7 +56,7 @@ class FollowUpService {
     const threshold = this.handoffThreshold();
     const out = [];
     for (const conv of storageService.getConversations()) {
-      if (!CHANNELS.includes(conv.channel) || conv.is_bot_active === false) continue;
+      if ((!CHANNELS.includes(conv.channel) && !conv.wa_transport) || conv.is_bot_active === false) continue;
       const msgs = conv.messages || [];
       const last = msgs[msgs.length - 1];
       if (!last || last.sender !== 'bot') continue;
@@ -152,7 +152,7 @@ class FollowUpService {
     supabaseService.saveMessage(msg, conv.id).catch(() => {});
     supabaseService.saveConversation(updated).catch(() => {});
     require('./crmService').upsertLead(updated).catch(() => {});
-    console.log(`[FollowUp] Sent to ${conv.customer_name} (${conv.channel}, ${conv.interest_score}%) — ${res.ok ? 'delivered' : res.simulated ? 'simulated' : 'FAILED'}`);
+    console.log(`[FollowUp] Sent to ${conv.customer_name} (${conv.wa_transport ? 'whatsapp' : conv.channel}, ${conv.interest_score}%) — ${res.ok ? 'delivered' : res.simulated ? 'simulated' : 'FAILED'}`);
     return { sent: delivered ? 1 : 0, conversation_id: conv.id, text, delivered };
   }
 }

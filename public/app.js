@@ -204,6 +204,10 @@ setInterval(async () => {
   } catch { /* offline: try again next time */ }
 }, 15000);
 
+function conversationChannel(conv) {
+  return conv?.wa_transport ? 'whatsapp' : conv?.channel;
+}
+
 function renderConversationList(filter) {
   const activeFilter = filter || document.querySelector('.filter-chip.active')?.dataset.filter || 'all';
   conversationList.innerHTML = '';
@@ -229,7 +233,7 @@ function renderConversationList(filter) {
     if (!matchSearch) return false;
     if (activeFilter === 'all') return true;
     if (activeFilter === 'deal_closing') return c.lead_stage === 'deal_closing' || c.lead_stage === 'handed_off';
-    return c.channel === activeFilter;
+    return conversationChannel(c) === activeFilter;
   });
 
   if (filtered.length === 0) {
@@ -254,7 +258,7 @@ function renderConversationList(filter) {
       facebook_messenger: 'fa-brands fa-facebook-messenger',
       simulator: 'fa-solid fa-flask',
       phone: 'fa-solid fa-phone'
-    }[c.channel] || 'fa-solid fa-comments';
+    }[conversationChannel(c)] || 'fa-solid fa-comments';
 
     const hasMsgs = c.messages && c.messages.length > 0;
     const lastMsg = hasMsgs
@@ -270,7 +274,7 @@ function renderConversationList(filter) {
     li.innerHTML = `
       <div class="conv-avatar-wrap">
         <div class="conv-initials no-i18n">${initials}</div>
-        <div class="conv-channel-mini ${c.channel}"><i class="${channelIcon}"></i></div>
+        <div class="conv-channel-mini ${conversationChannel(c)}"><i class="${channelIcon}"></i></div>
       </div>
       <div class="conv-details">
         <div class="conv-top">
@@ -324,7 +328,8 @@ function selectConversation(id, { open = false } = {}) {
   activeChatName.classList.toggle('no-i18n', Boolean(conv.customer_name));
   activeChatName.classList.add('bidi-text');
   activeChatChannel.classList.add('no-i18n');
-  activeChatChannel.textContent = `${conv.channel} • ${conv.customer_phone || conv.customer_handle || conv.external_user_id}`;
+  const activeChannel = conversationChannel(conv);
+  activeChatChannel.textContent = `${activeChannel} • ${conv.customer_phone || conv.customer_handle || conv.external_user_id}`;
 
   const iconClass = {
     whatsapp: 'fa-brands fa-whatsapp',
@@ -332,9 +337,9 @@ function selectConversation(id, { open = false } = {}) {
     facebook_messenger: 'fa-brands fa-facebook-messenger',
     simulator: 'fa-solid fa-flask',
     phone: 'fa-solid fa-phone'
-  }[conv.channel] || 'fa-solid fa-comments';
+  }[activeChannel] || 'fa-solid fa-comments';
 
-  activeChatAvatar.className = `channel-avatar ${conv.channel}`;
+  activeChatAvatar.className = `channel-avatar ${activeChannel}`;
   activeChatAvatar.innerHTML = `<i class="${iconClass}"></i>`;
 
   // Status Badge

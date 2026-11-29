@@ -56,6 +56,43 @@ test('form validation requires name and phone and rejects answers that fail fiel
   assert.equal(submit.body.errors.phone, true);
 });
 
+test('a later WhatsApp message reuses the form customer record and its saved answers', async t => {
+  const app = await startApp(); t.after(app.close);
+  const create = await http(app.base, '/api/forms', { method:'POST', json:{ title:'نموذج ربط واتساب', fields } });
+  const slug = create.body.form.slug;
+  const submitted = await http(app.base, `/api/public/forms/${slug}/submit`, { method:'POST', json:{ answers:{ name:'سمر', phone:'0791999888', business_type:'عيادة أسنان', inquiries_monthly:'24' } } });
+  assert.equal(submitted.status, 200);
+  const formConv = storage.getConversationByChannelUser('website', 'form_962791999888');
+  const engine = require('../src/services/replyEngine');
+  const incoming = await engine.ingest({
+    channel:'whatsapp', externalUserId:'962791999888', customerName:'سمر', customerPhone:'+962791999888',
+    text:'هل أقدر أعرف كيف أبدأ؟', adapter:{ send:async () => ({ ok:true }) }
+  });
+  assert.equal(incoming.conversation_id, formConv.id);
+  const unified = storage.getConversationById(formConv.id);
+  assert.equal(unified.channel, 'website');
+  assert.equal(unified.external_user_id, 'form_962791999888');
+  assert.equal(!!storage.getConversationByChannelUser('whatsapp', '962791999888'), false);
+  assert.equal(unified.form_answers.business_type, 'عيادة أسنان');
+  assert.ok(unified.messages.some(m => m.sender === 'customer' && m.content === 'هل أقدر أعرف كيف أبدأ؟'));
+  const pending = engine.pending.get(formConv.id);
+  if (pending) { clearTimeout(pending.timer); clearTimeout(pending.typingTimer); engine.pending.delete(formConv.id); }
+});
+
+test('form submission attaches to an existing WhatsApp record instead of creating a website duplicate', async t => {
+  const app = await startApp(); t.after(app.close);
+  const contact = storage.saveConversation({ channel:'whatsapp', external_user_id:'962791888777', customer_name:'نور', customer_phone:'+962791888777', is_bot_active:true, messages:[] });
+  storage.addMessage(contact.id, { sender:'customer', content:'عندي متجر أزياء' });
+  const create = await http(app.base, '/api/forms', { method:'POST', json:{ title:'نموذج عميل واتساب موجود', fields } });
+  const slug = create.body.form.slug;
+  const submitted = await http(app.base, `/api/public/forms/${slug}/submit`, { method:'POST', json:{ answers:{ name:'نور', phone:'+962791888777', business_type:'متجر أزياء', inquiries_monthly:'12' } } });
+  assert.equal(submitted.status, 200);
+  assert.equal(storage.getConversationById(contact.id).form_answers.business_type, 'متجر أزياء');
+  assert.equal(!!storage.getConversationByChannelUser('website', 'form_962791888777'), false);
+  assert.equal(storage.getConversationByChannelUser('whatsapp', '962791888777').id, contact.id);
+  assert.ok(storage.getConversationById(contact.id).messages.some(m => m.content.includes('متجر أزياء')));
+});
+
 
 test('AI remembers known form answers and does not ask for business activity or monthly inquiry count again', () => {
   const conversation = { form_answers:{business_type:'متجر عطور',inquiries_monthly:'80'}, form_answer_labels:{business_type:'طبيعة النشاط',inquiries_monthly:'عدد الاستفسارات بالشهر'} };
@@ -64,4 +101,8 @@ test('AI remembers known form answers and does not ask for business activity or 
   assert.match(reply, /متجر عطور/);
   const activity = ai.avoidAnsweredFormQuestion('شو طبيعة شغلك؟', conversation);
   assert.doesNotMatch(activity, /طبيعة شغلك/);
+  const custom = ai.avoidAnsweredFormQuestion('حلو، بأي مدينة تعمل؟', {
+    form_answers:{work_city:'عمّان'}, form_answer_labels:{work_city:'المدينة'}, form_answer_labels_en:{work_city:'City'}
+  });
+  assert.doesNotMatch(custom, /بأي مدينة تعمل/);
 });

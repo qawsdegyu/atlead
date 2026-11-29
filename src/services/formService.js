@@ -9,6 +9,7 @@ const TYPES = new Set(['text', 'textarea', 'number', 'email', 'tel', 'select']);
 const clip = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
 const safeSlug = (v) => String(v || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
 const digits = (v) => String(v || '').replace(/\D/g, '');
+const canonicalPhone = (v) => { let d = digits(v).replace(/^00/, ''); if (/^0[789]\d{8}$/.test(d)) d = `962${d.slice(1)}`; return d ? `+${d}` : ''; };
 const hash = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 
 function starterFields() {
@@ -146,51 +147,80 @@ class FormService {
     const phone = answers.phone;
     if (!name || digits(phone).length < 7) return { ok: false, status: 400, errors: { ...errors, ...(!name ? { name: true } : {}), ...(!phone || digits(phone).length < 7 ? { phone: true } : {}) } };
 
-    const externalId = `form_${digits(phone)}`;
-    const existing = storageService.getConversationByChannelUser('website', externalId);
+    const normalizedPhone = canonicalPhone(phone);
+    const externalId = `form_${digits(normalizedPhone)}`;
+    const whatsappExternalId = digits(normalizedPhone);
+    let existing = storageService.getConversationByChannelUser('whatsapp', whatsappExternalId)
+      || storageService.getConversationByChannelUser('website', externalId)
+      || storageService.getConversations().find(c => canonicalPhone(c.customer_phone) === normalizedPhone);
+    if (supabaseService.isEnabled()) {
+      const remote = await supabaseService.fetchConversationWithHistory('whatsapp', whatsappExternalId, 100)
+        || await supabaseService.fetchConversationWithHistory('website', externalId, 100)
+        || await supabaseService.fetchConversationByPhone(normalizedPhone, 100);
+      if (remote) existing = storageService.saveConversation(remote);
+    }
+    const conversationChannel = existing?.channel || 'website';
+    const conversationExternalId = existing?.external_user_id || externalId;
     let conv = existing || storageService.saveConversation({
-      channel: 'website', external_user_id: externalId, customer_name: name, customer_phone: phone,
+      channel: conversationChannel, external_user_id: conversationExternalId, customer_name: name, customer_phone: normalizedPhone,
       lead_stage: 'prospect', classification: 'Warm', interest_score: 35, is_bot_active: true,
       source: 'lead_form', messages: []
     });
     const token = Buffer.from(`${conv.id}.${crypto.randomBytes(32).toString('hex')}`).toString('base64url');
     const priorAnswers = conv.form_answers && typeof conv.form_answers === 'object' ? conv.form_answers : {};
     const priorLabels = conv.form_answer_labels && typeof conv.form_answer_labels === 'object' ? conv.form_answer_labels : {};
+    const priorLabelsEn = conv.form_answer_labels_en && typeof conv.form_answer_labels_en === 'object' ? conv.form_answer_labels_en : {};
     const mergedAnswers = { ...priorAnswers, ...answers };
     const labels = { ...priorLabels, ...Object.fromEntries(form.fields.map(field => [field.key, field.label])) };
+    const labelsEn = { ...priorLabelsEn, ...Object.fromEntries(form.fields.map(field => [field.key, field.label_en])) };
+    const botShouldRun = existing?.is_bot_active !== false && existing?.pause_reason !== 'human_reply';
     const business = this._findValue(form, answers, /business|industry|activity|نشاط|شغل|مجال/iu);
     const problem = this._findValue(form, answers, /challenge|problem|issue|تحدي|مشكلة|عائق/iu);
     const company = this._findValue(form, answers, /company|brand|store|business.?name|شركة|مشروع|اسم.*نشاط/iu);
     const msgText = this._summary(form, answers);
     const startedAt = new Date().toISOString();
     conv = storageService.saveConversation({
-      id: conv.id, channel: 'website', external_user_id: externalId,
-      customer_name: name, customer_phone: phone,
+      id: conv.id, channel: conversationChannel, external_user_id: conversationExternalId,
+      customer_name: name, customer_phone: normalizedPhone,
       ...(answers.email ? { customer_email: answers.email } : {}),
       ...(business ? { business_type: business } : {}),
       ...(problem ? { identified_problem: problem } : {}),
       ...(company ? { company_name: company } : {}),
       form_id: form.id, form_slug: form.slug, form_title: form.title,
-      form_answers: mergedAnswers, form_answer_labels: labels,
+      form_answers: mergedAnswers, form_answer_labels: labels, form_answer_labels_en: labelsEn,
+      customer_requests: [existing?.customer_requests, msgText].filter(Boolean).join(' | ').slice(-4000),
       form_chat_token_hash: hash(token), form_chat_started_at: startedAt,
       form_submitted_at: startedAt, form_source: 'shareable_form',
       lead_stage: existing?.lead_stage || 'prospect',
       classification: existing?.classification || 'Warm',
       interest_score: Math.max(Number(existing?.interest_score) || 0, 35),
-      is_bot_active: true,
+      is_bot_active: botShouldRun,
       ...(existing?.pause_reason === 'form' ? { pause_reason: null } : {})
     });
     const customerMsg = storageService.addMessage(conv.id, { sender: 'customer', content: msgText, source: 'lead_form' });
     await supabaseService.saveConversation(conv).catch(() => null);
     supabaseService.saveMessage(customerMsg, conv.id).catch(() => null);
+    await this._flushCustomerData(conv.id);
 
-    const aiResult = await this._generateReply(conv, customerMsg.content);
+    const aiResult = botShouldRun
+      ? await this._generateReply(conv, customerMsg.content)
+      : { reply_text: 'وصلت إجاباتك، وفريق خدمة العملاء يتابع طلبك ويتواصل معك على WhatsApp.' };
     const botMsg = storageService.addMessage(conv.id, { sender: 'bot', content: aiResult.reply_text, delivery_status: 'sent', source: 'lead_form_ai' });
     supabaseService.saveMessage(botMsg, conv.id).catch(() => null);
     const updated = storageService.getConversationById(conv.id) || conv;
-    await replyEngine.applyAiState(updated, aiResult, false).catch(err => console.warn('[Forms] CRM update:', err.message));
+    if (botShouldRun) await replyEngine.applyAiState(updated, aiResult, false).catch(err => console.warn('[Forms] CRM update:', err.message));
     await crmService.upsertLead(conv.id).catch(() => null);
+    await crmService.handoff(conv.id, `طلب تواصل من خدمة العملاء عبر النموذج: ${form.title}`).catch(err => console.warn('[Forms] customer-service handoff:', err.message));
+    await this._flushCustomerData(conv.id);
     return { ok: true, token, reply: aiResult.reply_text, messages: [customerMsg, botMsg].map(m => ({ sender: m.sender, content: m.content, created_at: m.created_at })) };
+  }
+
+  async _flushCustomerData(convId) {
+    if (!supabaseService.isEnabled()) return null;
+    const sync = require('./supabaseSync');
+    const result = await sync.flush();
+    if (result?.failed) throw new Error('DATABASE_WRITE_FAILED');
+    return result;
   }
 
   async _generateReply(conv, text) {
@@ -199,11 +229,16 @@ class FormService {
     return { ...result, reply_text: String(result.reply_text || 'شكراً على المعلومات اللي شاركتنا إياها. رح أبني عليها وأساعدك بالتفاصيل اللي تحتاجها.') };
   }
 
-  _session(token, expectedSlug) {
+  async _session(token, expectedSlug) {
     let convId = '';
     try { convId = Buffer.from(String(token || ''), 'base64url').toString('utf8').split('.')[0]; } catch { return null; }
     if (!/^conv_[a-z0-9_-]+$/i.test(convId)) return null;
-    const conv = storageService.getConversationById(convId);
+    let conv = storageService.getConversationById(convId);
+    if (supabaseService.isEnabled()) {
+      const remote = await supabaseService.fetchConversationByLocalId(convId, 100);
+      if (remote) conv = storageService.saveConversation(remote);
+      else throw new Error('DATABASE_READ_FAILED');
+    }
     if (!conv || conv.form_slug !== String(expectedSlug || '')) return null;
     const actual = hash(token);
     const stored = String(conv.form_chat_token_hash || '');
@@ -211,8 +246,8 @@ class FormService {
     return conv;
   }
 
-  session(slug, token) {
-    const conv = this._session(token, slug);
+  async session(slug, token) {
+    const conv = await this._session(token, slug);
     if (!conv) return null;
     const from = Date.parse(conv.form_chat_started_at || 0) || 0;
     return (conv.messages || []).filter(msg => Date.parse(msg.created_at || 0) >= from && ['customer', 'bot', 'agent'].includes(msg.sender))
@@ -220,13 +255,14 @@ class FormService {
   }
 
   async chat(slug, token, rawText) {
-    const conv = this._session(token, slug);
+    const conv = await this._session(token, slug);
     if (!conv) return { ok: false, status: 401, error: 'invalid_session' };
     const text = clip(rawText, 1800);
     if (text.length < 1) return { ok: false, status: 400, error: 'empty_message' };
     const customerMsg = storageService.addMessage(conv.id, { sender: 'customer', content: text, source: 'lead_form_chat' });
     await supabaseService.saveConversation(storageService.getConversationById(conv.id)).catch(() => null);
     supabaseService.saveMessage(customerMsg, conv.id).catch(() => null);
+    await this._flushCustomerData(conv.id);
     const current = storageService.getConversationById(conv.id) || conv;
     const aiResult = await this._generateReply(current, text);
     const botMsg = storageService.addMessage(conv.id, { sender: 'bot', content: aiResult.reply_text, delivery_status: 'sent', source: 'lead_form_ai' });
@@ -234,6 +270,7 @@ class FormService {
     const updated = storageService.getConversationById(conv.id) || current;
     await replyEngine.applyAiState(updated, aiResult, false).catch(err => console.warn('[Forms] CRM update:', err.message));
     await crmService.upsertLead(conv.id).catch(() => null);
+    await this._flushCustomerData(conv.id);
     return { ok: true, reply: aiResult.reply_text, messages: [customerMsg, botMsg].map(m => ({ sender: m.sender, content: m.content, created_at: m.created_at })) };
   }
 }

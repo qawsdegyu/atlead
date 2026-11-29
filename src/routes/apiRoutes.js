@@ -452,7 +452,7 @@ router.post('/conversations/:id/reply', async (req, res) => {
   if (!text || !text.trim()) return res.status(400).json({ success: false, message: 'الرسالة فارغة' });
 
   let adapter = null;
-  if (conv.channel === 'whatsapp') adapter = whatsappService.getAdapter();
+  if (conv.channel === 'whatsapp' || conv.wa_transport) adapter = whatsappService.getAdapter();
   else if (conv.channel === 'facebook_messenger' || conv.channel === 'instagram_dm') adapter = metaService.getAdapter(conv.channel);
 
   // A human replied: cancel any pending automatic bot reply for this conversation.

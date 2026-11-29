@@ -116,6 +116,8 @@ class AiService {
     const facts = Object.entries(conversation.form_answers || {}).filter(([, value]) => String(value || '').trim());
     if (!facts.length) return text;
     const known = facts.map(([key]) => key.toLowerCase()).join(' ');
+    const labels = conversation.form_answer_labels || {};
+    const labelsEn = conversation.form_answer_labels_en || {};
     const groups = [
       [/business|industry|activity|نشاط|شغل|مجال/i, /نوع|طبيعة|مجال|نشاط|شغلك|تشتغل|what.*business|what.*work/i],
       [/inquir|lead|message|استفسار|عميل|رساله|رسائل|شهري|حجم/i, /كم|عدد|قديش|استفسار|رساله|رسائل|عميل.*محتمل|inquir|lead.*month|how many/i],
@@ -125,7 +127,22 @@ class AiService {
       [/phone|whatsapp|هاتف|واتساب|رقم/i, /رقم.*هاتف|رقم.*واتساب|phone number|whatsapp number/i],
       [/email|ايميل|بريد/i, /ايميل|بريد.*الكتروني|email/i]
     ];
-    const isAnswered = question => groups.some(([factPattern, questionPattern]) => factPattern.test(known) && questionPattern.test(question));
+    const isAnswered = question => {
+      if (groups.some(([factPattern, questionPattern]) => factPattern.test(known) && questionPattern.test(question))) return true;
+      const ignored = new Set(['what', 'your', 'the', 'and', 'for', 'are', 'you', 'شو', 'ايش', 'ما', 'ماذا', 'كم', 'هل', 'من', 'في', 'عن', 'مع', 'الذي', 'التي', 'اللي', 'الذي', 'بها', 'بهم', 'عندك', 'عندكم']);
+      const tokens = value => this.normalizeQuestion(value).split(' ').map(token => token.replace(/^ال(?=.{3,})/u, '')).filter(token => token.length >= 3 && !ignored.has(token));
+      const questionTokens = tokens(question);
+      return facts.some(([key]) => {
+        const candidates = [labels[key], labelsEn[key]].filter(Boolean);
+        if (!candidates.length) candidates.push(key.replace(/[_-]+/g, ' '));
+        return candidates.some(candidate => {
+          const labelTokens = [...new Set(tokens(candidate))];
+          if (!labelTokens.length) return false;
+          const matched = labelTokens.filter(label => questionTokens.some(token => token === label || (Math.min(token.length, label.length) >= 5 && (token.startsWith(label.slice(0, 5)) || label.startsWith(token.slice(0, 5)))))).length;
+          return matched >= Math.ceil(labelTokens.length * 0.6);
+        });
+      });
+    };
     const questionAt = Math.max(text.lastIndexOf('؟'), text.lastIndexOf('?'));
     if (questionAt < 0) return text;
     const start = Math.max(this.finalQuestionStart(text, questionAt), text.lastIndexOf('،', questionAt) + 1, text.lastIndexOf(',', questionAt) + 1);

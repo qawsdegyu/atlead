@@ -141,7 +141,7 @@ class WhatsAppService {
         const body = {
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
-          to: String(conv.external_user_id).replace(/\D/g, ''),
+          to: String(conv.customer_phone || conv.external_user_id).replace(/\D/g, ''),
           type: 'text',
           text: { preview_url: /https?:\/\//.test(text), body: text } // links (e.g. the call link) show as a tappable card
         };

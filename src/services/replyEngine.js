@@ -196,6 +196,19 @@ class ReplyEngine {
       }
     }
 
+    // A website lead form and a later WhatsApp/Instagram conversation are one customer.
+    // Reuse the existing CRM record by phone so AI sees the saved form facts on every channel.
+    if (!conv && customerPhone) {
+      const phoneKey = String(customerPhone).replace(/\D/g, '').replace(/^00/, '');
+      const formLead = storageService.getConversations().find(c => c.form_answers && String(c.customer_phone || '').replace(/\D/g, '').replace(/^00/, '') === phoneKey);
+      if (formLead) {
+        conv = storageService.saveConversation({ ...formLead, customer_phone: formLead.customer_phone || customerPhone, customer_handle: customerHandle || formLead.customer_handle, ...convExtra });
+      } else {
+        const restoredLead = await supabaseService.fetchConversationByPhone(customerPhone);
+        if (restoredLead?.form_answers) conv = storageService.saveConversation({ ...restoredLead, customer_phone: restoredLead.customer_phone || customerPhone, ...convExtra });
+      }
+    }
+
     if (!conv) {
       conv = storageService.saveConversation({
         channel,

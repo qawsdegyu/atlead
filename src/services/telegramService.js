@@ -151,7 +151,8 @@ class TelegramService {
       `🔥 <b>عميل جاهز للتواصل</b> — ${esc(prob)}%`,
       `👤 ${esc(conv.customer_name || 'عميل')}`,
       conv.business_type ? `🏢 ${esc(conv.business_type)}` : '',
-      conv.customer_requests ? `📝 ${esc(String(conv.customer_requests).slice(0, 300))}` : '',
+      conv.customer_requests ? `📝 ${esc(String(conv.customer_requests).slice(0, 500))}` : '',
+      conv.form_answers ? `📋 <b>إجابات النموذج:</b>\n${esc(Object.entries(conv.form_answers).map(([key, value]) => `${conv.form_answer_labels?.[key] || key}: ${value}`).join('\n')).slice(0, 2200)}` : '',
       conv.handoff_reason ? `➡️ ${esc(conv.handoff_reason)}` : ''
     ].filter(Boolean);
     return this.sendMessage(lines.join('\n'), { buttons: links.slice(0, 3).map(l => [{ text: l.label, url: l.url }]), type: 'hot_lead' });

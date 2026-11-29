@@ -27,6 +27,19 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage, limits: { fileSize: 25 * 1024 * 1024 } });
 
+// --- SHAREABLE LEAD FORMS (authenticated dashboard API) ---
+router.get('/forms', (req, res) => res.json({ success: true, forms: require('../services/formService').list() }));
+router.post('/forms', (req, res) => {
+  try {
+    const form = require('../services/formService').save(req.body || {});
+    res.json({ success: true, form });
+  } catch (err) { res.status(400).json({ success: false, message: err.message }); }
+});
+router.delete('/forms/:id', (req, res) => {
+  const success = require('../services/formService').remove(req.params.id);
+  res.json({ success, message: success ? 'تم حذف النموذج' : 'النموذج غير موجود' });
+});
+
 // --- SETTINGS ROUTES ---
 // Secrets are never sent back to the browser in full. The dashboard receives a
 // masked value ("••••••••abcd"); if it is posted back unchanged, it is ignored.

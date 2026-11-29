@@ -28,6 +28,7 @@
     })();
   </script>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="forms.css">
   <!-- Font Awesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -71,6 +72,7 @@
               <span class="nav-icon-wrap"><i class="fa-solid fa-comment-dots"></i></span>
               <span class="nav-label">Comments &amp; Auto-DM</span>
             </li>
+            <li class="nav-item" data-tab="forms" title="Forms &amp; AI follow-up"><span class="nav-icon-wrap"><i class="fa-regular fa-rectangle-list"></i></span><span class="nav-label">Forms &amp; AI follow-up</span></li>
             <li class="nav-item" data-tab="reels" title="Reels &amp; Keywords">
               <span class="nav-icon-wrap"><i class="fa-solid fa-clapperboard"></i></span>
               <span class="nav-label">Reels &amp; Keywords</span>
@@ -120,6 +122,7 @@
       <button type="button" class="tab active" data-tab="inbox"><i class="fa-solid fa-comments"></i><span>Inbox</span></button>
       <button type="button" class="tab" data-tab="crm"><i class="fa-solid fa-users"></i><span>Customers</span></button>
       <button type="button" class="tab" data-tab="comments"><i class="fa-solid fa-comment-dots"></i><span>Comments</span></button>
+      <button type="button" class="tab" data-tab="forms"><i class="fa-regular fa-rectangle-list"></i><span>Forms</span></button>
       <button type="button" class="tab" data-tab="marketing"><i class="fa-solid fa-bullhorn"></i><span>Marketing</span></button>
       <button type="button" class="tab" data-tab="knowledge"><i class="fa-solid fa-book-open"></i><span>Knowledge</span></button>
       <button type="button" class="tab" data-tab="settings"><i class="fa-solid fa-sliders"></i><span>Settings</span></button>
@@ -516,6 +519,21 @@
           </div>
           <div id="rl-notice" class="rl-notice" hidden></div>
           <div id="rl-grid" class="rl-grid"></div>
+        </div>
+      </section>
+
+      <!-- Shareable forms with in-page AI follow-up -->
+      <section class="view-panel" id="view-forms">
+        <div class="forms-layout">
+          <div class="glass-card"><div class="card-header"><h3 class="card-title">Your forms</h3><button class="btn btn-primary btn-sm" id="forms-new"><i class="fa-solid fa-plus"></i> New form</button></div><p class="forms-help">Create a form, then share its link on Reels, stories, ads or messages. After submission, atlead AI follows up on the same page; no WhatsApp message is sent automatically.</p><div id="forms-list" class="forms-list"></div></div>
+          <div class="glass-card" id="forms-editor-card"><h3 class="card-title" id="forms-editor-title">New customer form</h3><p class="forms-help">Name and WhatsApp are required so the answers can be saved to the customer record. Keep answers concise; the AI uses them as conversation memory.</p>
+            <form id="forms-editor"><div class="form-group"><label class="form-label" for="forms-title">Form title</label><input id="forms-title" class="form-control" maxlength="100" required></div>
+              <div class="form-group"><label class="form-label" for="forms-description">Description</label><textarea id="forms-description" class="form-control" rows="2" maxlength="360"></textarea></div>
+              <div class="form-group"><label class="form-label" for="forms-slug">Share link suffix</label><div class="forms-url-hint form-hint">/forms/ <input id="forms-slug" class="form-control" maxlength="48" placeholder="generated-from-title" disabled></div></div>
+              <div id="forms-fields"></div><button type="button" class="btn btn-secondary btn-sm" id="forms-add-field"><i class="fa-solid fa-plus"></i> Add question</button>
+              <div style="display:flex;justify-content:flex-end;margin-top:16px"><button id="forms-save" type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save form</button></div>
+            </form>
+          </div>
         </div>
       </section>
 
@@ -1534,5 +1552,6 @@
   <script src="app.js"></script>
   <script src="marketing.js"></script>
   <script src="reels.js"></script>
+  <script src="forms-admin.js"></script>
 </body>
 </html>

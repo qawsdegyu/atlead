@@ -111,6 +111,30 @@ class AiService {
     return answer ? `${answer} ${followUp}` : followUp;
   }
 
+  avoidAnsweredFormQuestion(reply, conversation = {}) {
+    const text = String(reply || '');
+    const facts = Object.entries(conversation.form_answers || {}).filter(([, value]) => String(value || '').trim());
+    if (!facts.length) return text;
+    const known = facts.map(([key]) => key.toLowerCase()).join(' ');
+    const groups = [
+      [/business|industry|activity|نشاط|شغل|مجال/i, /نوع|طبيعة|مجال|نشاط|شغلك|تشتغل|what.*business|what.*work/i],
+      [/inquir|lead|message|استفسار|عميل|رساله|رسائل|شهري|حجم/i, /كم|عدد|قديش|استفسار|رساله|رسائل|عميل.*محتمل|inquir|lead.*month|how many/i],
+      [/challenge|problem|issue|تحدي|مشكله|عائق/i, /تحدي|مشكله|عائق|صعوبه|challenge|problem/i],
+      [/tool|platform|current|ادوات|منصه|تستخدم/i, /ادوات|منصات|تستخدم|شو.*تستعمل|tools|platforms/i],
+      [/goal|result|target|هدف|نتيجه|تطمح/i, /هدف|نتيجه|حاب.*توصل|تطمح|goal|result/i],
+      [/phone|whatsapp|هاتف|واتساب|رقم/i, /رقم.*هاتف|رقم.*واتساب|phone number|whatsapp number/i],
+      [/email|ايميل|بريد/i, /ايميل|بريد.*الكتروني|email/i]
+    ];
+    const isAnswered = question => groups.some(([factPattern, questionPattern]) => factPattern.test(known) && questionPattern.test(question));
+    const questionAt = Math.max(text.lastIndexOf('؟'), text.lastIndexOf('?'));
+    if (questionAt < 0) return text;
+    const start = Math.max(this.finalQuestionStart(text, questionAt), text.lastIndexOf('،', questionAt) + 1, text.lastIndexOf(',', questionAt) + 1);
+    const question = text.slice(start, questionAt + 1);
+    if (!isAnswered(question)) return text;
+    const safe = `${text.slice(0, start)}${text.slice(questionAt + 1)}`.replace(/[\s،,;:.!؟?]+$/u, '').trim();
+    return safe || (this.detectLanguage(text) === 'en' ? 'Thanks, that gives me a clear picture. Based on what you shared, here is the next step.' : 'شكراً، هيك صارت عندي صورة واضحة عن احتياجك. خليني أوضحلك الخطوة الأنسب بناءً على اللي شاركته.');
+  }
+
   formatFaqAnswer(faq, conversation = {}, repeated = false) {
     const answer = String(faq?.a || '').trim();
     const questionAt = Math.max(answer.lastIndexOf('؟'), answer.lastIndexOf('?'));
@@ -321,6 +345,8 @@ class AiService {
     const daysSince = lastMsgAt ? Math.floor((Date.now() - new Date(lastMsgAt).getTime()) / 86400000) : 0;
 
     const lang = this.detectLanguage(incomingMessage);
+    const formFacts = Object.entries(conversation.form_answers || {}).filter(([, value]) => String(value || '').trim()).map(([key, value]) => `- ${(conversation.form_answer_labels || {})[key] || key}: ${String(value).slice(0, 1600)}`);
+    const formMemory = formFacts.length ? `\nإجابات نموذج العميل المحفوظة (حقائق مؤكدة من العميل؛ لا تسأله عنها مجدداً، وابنِ ردك عليها):\n${formFacts.join('\n')}\n` : '';
     // AI voice qualification is mandatory before showing or booking engineer slots.
     const callService = require('./callService');
     const callOn = !!(conversation.id && callService.isActive());
@@ -357,7 +383,7 @@ https://atlead-production.up.railway.app/uploads/portfolio.pdf
 - المشكلة: ${conversation.identified_problem || 'غير محددة'}
 - الحل المقترح: ${conversation.proposed_solution || 'غير محدد'}
 - التردد/الاعتراضات: ${conversation.objections || 'لا يوجد'}
-- ملخص ما حصل: ${conversation.customer_summary || 'محادثة جديدة'}
+- ملخص ما حصل: ${conversation.customer_summary || 'محادثة جديدة'}${formMemory}
 - مرحلة العميل السابقة: ${conversation.lead_stage || 'new'}
 - نسبة الشراء السابقة: ${Number(conversation.interest_score) || 0}%
 ${daysSince >= 1 ? `- ملاحظة: العميل راجع بعد ${daysSince} يوم من آخر رسالة — كمّل معه من وين ما وقفتوا.` : ''}
@@ -558,7 +584,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
           result.scheduling = true;
         }
       }
-      result.reply_text = this.avoidKnownBusinessQuestion(result.reply_text, conversation);
+      result.reply_text = this.avoidAnsweredFormQuestion(this.avoidKnownBusinessQuestion(result.reply_text, conversation), conversation);
       return { ...result, source: 'ai' };
     } catch (err) {
       if (err.message !== 'NO_AI_KEY') console.error('[AI] All providers failed — using the knowledge-file fallback.');
@@ -566,7 +592,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
 
     // Last resort (no working AI key): approved answers from the company files, never repeated.
     const fallback = this.ruleBasedReply(conversation, incomingMessage);
-    fallback.reply_text = this.avoidKnownBusinessQuestion(fallback.reply_text, conversation);
+    fallback.reply_text = this.avoidAnsweredFormQuestion(this.avoidKnownBusinessQuestion(fallback.reply_text, conversation), conversation);
     return { ...fallback, source: 'fallback' };
   }
 

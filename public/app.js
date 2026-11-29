@@ -129,6 +129,7 @@ function switchTab(tab) {
     crm: tr('Deals & CRM', 'إدارة الصفقات والـ CRM'),
     comments: tr('Comments & Auto-DM', 'التعليقات والتحويل للخاص'),
     reels: tr('Reels & Keywords', 'الريلز والكلمات المفتاحية'),
+    forms: tr('Forms & AI follow-up', 'النماذج ومتابعة الذكاء الاصطناعي'),
     knowledge: tr('Knowledge Base & Portfolio', 'قاعدة المعرفة والأعمال السابقة'),
     marketing: tr('Smart Marketing & Scheduling', 'التسويق الذكي وجدولة المنشورات'),
     settings: tr('Integrations & APIs', 'إعدادات الربط والـ APIs')
@@ -139,6 +140,7 @@ function switchTab(tab) {
     crm: tr('Customers', 'العملاء'),
     comments: tr('Comments', 'التعليقات'),
     reels: tr('Reels', 'الريلز'),
+    forms: tr('Forms', 'النماذج'),
     knowledge: tr('Knowledge', 'المعرفة'),
     marketing: tr('Marketing', 'التسويق'),
     settings: tr('Settings', 'الإعدادات')
@@ -156,6 +158,7 @@ function switchTab(tab) {
   if (tab === 'knowledge') loadKnowledge();
   if (tab === 'marketing' && window.mkOpen) window.mkOpen();
   if (tab === 'reels' && window.rlOpen) window.rlOpen();
+  if (tab === 'forms' && window.formsOpen) window.formsOpen();
 }
 
 // 1. INBOX LOGIC

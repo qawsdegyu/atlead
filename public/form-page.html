@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070506">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="/brand/favicon-32.png">
+  <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <title>atlead — نموذج تواصل</title>
+  <style>
+    :root{color-scheme:dark;--bg:#080607;--panel:#151011;--ink:#f8f3f1;--muted:#aa9d99;--line:#302527;--orange:#ff7048;--grad:linear-gradient(100deg,#ff4035,#ff7048,#ffa34f)}
+    *{box-sizing:border-box}body{margin:0;min-height:100dvh;padding:calc(env(safe-area-inset-top) + 22px) 16px calc(env(safe-area-inset-bottom) + 32px);font-family:'IBM Plex Sans Arabic',system-ui,sans-serif;color:var(--ink);background:radial-gradient(circle at 100% 0%,rgba(253,131,1,.16),transparent 35%),radial-gradient(circle at 0% 100%,rgba(195,62,0,.15),transparent 38%),var(--bg)}
+    .wrap{max-width:620px;margin:0 auto}.brand{width:118px;height:auto;display:block;margin-bottom:26px}.card{background:rgba(21,16,17,.92);border:1px solid var(--line);border-radius:22px;padding:clamp(20px,5vw,36px);box-shadow:0 24px 70px #0005}.eyebrow{color:var(--orange);font-weight:600;font-size:12px;letter-spacing:.04em}h1{font-size:clamp(24px,6vw,34px);line-height:1.35;margin:7px 0 8px}.intro{color:var(--muted);line-height:1.75;margin:0 0 24px}.lang{float:inline-end;background:transparent;border:1px solid var(--line);border-radius:999px;color:var(--muted);padding:7px 12px;font:inherit;font-size:12px;cursor:pointer}
+    form{display:grid;gap:15px}label{display:grid;gap:7px;font-size:14px;font-weight:500}label small{font-size:12px;color:var(--muted);font-weight:400}.field-input{width:100%;border:1px solid var(--line);border-radius:12px;background:#0e0a0b;color:var(--ink);padding:13px 14px;font:inherit;font-size:16px;outline:none}.field-input:focus{border-color:var(--orange);box-shadow:0 0 0 3px #ff704822}textarea.field-input{min-height:94px;resize:vertical;line-height:1.6}.field-error{display:none;color:#ffb596;font-size:12px}.invalid .field-error{display:block}.invalid .field-input{border-color:#ff8060}.submit{height:54px;border:0;border-radius:28px;background:var(--grad);color:#210904;font:inherit;font-weight:700;font-size:16px;cursor:pointer}.submit:disabled{opacity:.55;cursor:wait}.privacy,.status{color:var(--muted);font-size:12px;line-height:1.7;text-align:center}.trap{position:absolute;inset-inline-start:-10000px;width:1px;height:1px;overflow:hidden}
+    #chat{display:none}.messages{display:flex;flex-direction:column;gap:10px;max-height:55vh;overflow:auto;padding:10px 0 16px}.bubble{white-space:pre-wrap;overflow-wrap:anywhere;max-width:90%;padding:11px 14px;border-radius:15px;background:#21191a;border:1px solid var(--line);line-height:1.7;font-size:14px}.bubble.bot{align-self:flex-start;border-color:#573324;background:#211513}.bubble.customer{align-self:flex-end;background:linear-gradient(100deg,#a83226,#d24d29);border:0}.chat-form{display:flex;gap:8px;align-items:flex-end}.chat-form textarea{min-height:48px;max-height:130px;flex:1}.chat-send{width:52px;height:48px;border:0;border-radius:13px;background:var(--grad);color:#210904;font-size:18px;cursor:pointer}.typing{color:var(--muted);font-size:12px;padding:0 3px;min-height:20px}.error{color:#ffb596;min-height:22px;text-align:center;font-size:13px;margin:8px 0}.done-title{margin:0 0 5px}.loading{color:var(--muted);text-align:center;padding:36px 0}
+    @media(max-width:440px){.card{border-radius:18px}.messages{max-height:48vh}}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <img class="brand" src="/brand/atlead-logo.png" alt="atlead">
+    <section class="card">
+      <button class="lang" id="lang-switch" type="button">English</button>
+      <div id="loading" class="loading">جاري تجهيز النموذج…</div>
+      <div id="form-view" hidden>
+        <div class="eyebrow" data-copy="eyebrow">atlead • تواصل ذكي</div>
+        <h1 id="form-title"></h1>
+        <p id="form-description" class="intro"></p>
+        <form id="lead-form" novalidate>
+          <div id="fields"></div>
+          <label class="trap" aria-hidden="true">Website<input name="company_website" tabindex="-1" autocomplete="off"></label>
+          <p id="form-error" class="error" role="alert"></p>
+          <button id="form-submit" class="submit" type="submit"></button>
+          <p class="privacy" data-copy="privacy">إجاباتك تُحفظ في سجل العميل وتُستخدم ليرد عليك مساعد atlead وفق المعلومات التي شاركتها.</p>
+        </form>
+      </div>
+      <div id="chat">
+        <div class="eyebrow" data-copy="chatEyebrow">atlead AI • معك خطوة بخطوة</div>
+        <h1 id="done-title" class="done-title"></h1>
+        <p id="chat-intro" class="intro" data-copy="chatIntro">استلمت إجاباتك. المساعد قرأها وسيكمل معك من حيث وصلت، بدون إعادة الأسئلة التي أجبت عنها.</p>
+        <div id="messages" class="messages" aria-live="polite"></div>
+        <div id="typing" class="typing" aria-live="polite"></div>
+        <form id="chat-form" class="chat-form">
+          <textarea id="chat-text" class="field-input" maxlength="1800" rows="1" placeholder="اكتب رسالتك…" aria-label="رسالتك"></textarea>
+          <button id="chat-send" type="submit" class="chat-send" aria-label="إرسال">➤</button>
+        </form>
+        <p id="chat-error" class="error" role="alert"></p>
+      </div>
+    </section>
+  </main>
+  <script src="/forms-public.js" defer></script>
+</body>
+</html>

@@ -9,6 +9,7 @@ const storageService = require('./src/services/storageService');
 const supabaseSync = require('./src/services/supabaseSync');
 const apiRoutes = require('./src/routes/apiRoutes');
 const webhookRoutes = require('./src/routes/webhookRoutes');
+const publicFormRoutes = require('./src/routes/publicFormRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -19,6 +20,11 @@ app.use(cors());
 app.use('/api/call', (req, res, next) => express.json({ limit: req.path.endsWith('/turn') ? '12kb' : '2mb' })(req, res, next));
 app.use('/api/call', (err, req, res, next) => {
   if (err?.type === 'entity.too.large') return res.status(413).json({ ok: false, error: 'payload_too_large' });
+  next(err);
+});
+app.use('/api/public/forms', express.json({ limit: '20kb' }));
+app.use('/api/public/forms', (err, req, res, next) => {
+  if (err?.type === 'entity.too.large') return res.status(413).json({ ok: false, error: 'too_large' });
   next(err);
 });
 app.use(express.json({
@@ -103,6 +109,13 @@ app.get('/files/:name', (req, res) => {
   if (!listed) return res.status(404).end();
   res.set('Cache-Control', 'public, max-age=3600');
   res.sendFile(path.join(storageService.getUploadsDir(), name), { dotfiles: 'allow' }, (err) => { if (err && !res.headersSent) res.status(404).end(); });
+});
+
+// Shareable customer forms: public pages and API stay outside dashboard authentication.
+app.use('/api/public/forms', publicFormRoutes);
+app.get('/forms/:slug', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(__dirname, 'public', 'form-page.html'));
 });
 
 // Free-consultation form (public; sent in comment DMs). Each submission becomes a Prospect lead.

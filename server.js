@@ -244,6 +244,11 @@ app.get('/logout', (req, res) => {
   res.redirect('/login');
 });
 
+// The shareable form page is public; expose only its client script before dashboard authentication.
+app.get('/forms-public.js', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'forms-public.js'));
+});
+
 app.use((req, res, next) => {
   const password = process.env.ADMIN_PASSWORD;
   if (!password) {

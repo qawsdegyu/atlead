@@ -84,6 +84,19 @@ class AiService {
     return null;
   }
 
+  isStandaloneFaqMessage(text, faq) {
+    let remainder = this.normalizeQuestion(text);
+    for (const keyword of faq?.keywords || []) {
+      const normalized = this.normalizeQuestion(keyword);
+      if (normalized) remainder = remainder.replace(normalized, ' ');
+    }
+    const ignored = new Set(['ال', 'شو', 'ايش', 'ما', 'ماذا', 'من', 'هل', 'كم', 'بكم', 'كيف', 'وين', 'لو', 'سمحت', 'the', 'what', 'who', 'how', 'much', 'is', 'are', 'do', 'does']);
+    const extraTokens = remainder.split(' ')
+      .map(token => token.replace(/^ال(?=.{3,})/u, ''))
+      .filter(token => token.length > 1 && !ignored.has(token));
+    return extraTokens.length === 0;
+  }
+
   isBusinessTypeQuestion(text) {
     return /(?:نوع|طبيعة|مجال)\s*(?:شغلكم?|عملكم?|نشاطكم?)|what\s+(?:kind|type)\s+of\s+(?:business|work)/i.test(String(text || ''));
   }
@@ -168,6 +181,8 @@ class AiService {
 
   repeatedFaqResult(conversation, incomingMessage) {
     const faq = knowledgeService.findFaqAnswer(incomingMessage);
+    // A repeated FAQ keyword can occur inside a compound message; preserve the full turn.
+    if (!this.isStandaloneFaqMessage(incomingMessage, faq)) return null;
     if (!this.findPreviouslyAnsweredFaq(conversation, incomingMessage, faq)) return null;
     const pricing = /سعر|تكلف|كلفه|price|cost/i.test(normalizeArabic(faq.q));
     return {
@@ -419,6 +434,7 @@ ${conversation.handoff_at ? `- مهم: العميل تحوّل لموظف الم
 7. لا تخمّن أبداً: جاوب فقط من المرجع الرسمي وبيانات العميل. إذا المعلومة مش موجودة بالمرجع، قل بوضوح إنها بدها تأكيد من الفريق واعرض إنهم يتواصلوا معه — لا تخترع.
 8. الأرقام: ممنوع تذكر أي رقم (سعر، تكلفة، نسبة، مدة تنفيذ، عدد عملاء، نتائج) إلا إذا كان مكتوب حرفياً بالمرجع. الأسعار تحديداً: لا سعر ولا رينج ولا "يبدأ من" — السعر بيتحدد بعد الاستشارة المجانية.
 9. سيكولوجية البيع: لا تتحدث كبوت ولا تكرر عبارات معلبة؛ ركز على قيمة الحل للعميل (زيادة مبيعات، رد فوري 24/7، منع ضياع الزبائن للمنافسين).
+10. إذا أجاب العميل عن عدة أسئلة في رسالة واحدة، تعامل مع كل جملة أو سطر كإجابة مستقلة: التقط كل الحقائق والطلبات واحفظها، أجب عن جميع أسئلته المباشرة، ولا تتجاهل بقية الرسالة بسبب كلمة تطابق FAQ، ولا تسأله مجدداً عن معلومة ذكرها. إذا كان جزء واحد فقط غير واضح، اعترف ببقية المعلومات واسأل سؤال توضيح واحداً فقط. حدّث customer_summary و customer_requests بكل ما استجد.
 ${callBlock}${calendarBlock}${!calendarBlock && (!conversation.id || callQualified) && !conversation.requested_meeting_time ? `
 طلب استشارة أو اجتماع (التقويم غير مربوط حالياً):
 - إذا طلب العميل استشارة أو اجتماع أو موعد: رحّب بطلبه واسأله سؤالاً واحداً: أي يوم ووقت بناسبه؟ وضع "scheduling": true (بدون تحويل للموظف بعد).

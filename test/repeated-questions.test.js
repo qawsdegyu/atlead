@@ -50,6 +50,72 @@ test('a paraphrased repeat of an answered FAQ gets the approved answer without a
   assert.equal(calls.filter(call => /openrouter/.test(call.url)).length, 0, 'approved knowledge handles an already-answered FAQ without a model round trip');
 });
 
+test('a compound answer is not short-circuited by a previously answered FAQ keyword', async () => {
+  process.env.OPENROUTER_API_KEY = 'sk-or-test';
+  const compound = 'أنا صاحبة عيادة أسنان في عمّان، بيوصلني 50 استفسار بالأسبوع، وأكثر مشكلة عندي تأخر الرد، وبالمناسبة كم السعر؟';
+  const faq = knowledgeService.findFaqAnswer('كم السعر؟');
+  fake('post', /openrouter\.ai/, () => ({ choices: [{ message: { content: JSON.stringify({
+    reply_text: 'واضح إن ضغط الاستفسارات وتأخر الرد تحدٍ مهم لعيادتك. التكلفة بتتحدد بعد ما نفهم احتياجك، وبنقدر نرتب استشارة مجانية.',
+    business_type: 'عيادة أسنان',
+    customer_summary: 'تدير عيادة أسنان في عمّان، ويصلها نحو 50 استفساراً أسبوعياً، وتعاني من تأخر الرد وتسأل عن السعر.',
+    customer_requests: ['استفسار عن الأسعار', 'حل لتأخر الرد'],
+    buying_probability: 55
+  }) } }] }));
+
+  const result = await aiService.generateReply({
+    channel: 'whatsapp',
+    business_type: null,
+    messages: [
+      { sender: 'customer', content: 'كم السعر؟' },
+      { sender: 'bot', content: faq.a }
+    ]
+  }, compound);
+
+  assert.equal(result.source, 'ai', 'the full model path processes the compound message');
+  assert.equal(result.business_type, 'عيادة أسنان');
+  assert.match(result.customer_summary, /عيادة أسنان/);
+  const prompt = JSON.stringify(calls.find(call => /openrouter/.test(call.url))?.body?.messages || []);
+  assert.ok(prompt.includes(compound), 'the full customer message reaches the provider');
+  assert.match(prompt, /عدة أسئلة في رسالة واحدة/);
+});
+
+test('one compound inbound message schedules one reply and stores all AI-provided customer facts', async () => {
+  process.env.OPENROUTER_API_KEY = 'sk-or-test';
+  const phone = '+962790000004';
+  const compound = 'أنا صاحبة عيادة أسنان في عمّان، بيوصلني 50 استفسار بالأسبوع، وأكثر مشكلة عندي تأخر الرد، وبالمناسبة كم السعر؟';
+  const faq = knowledgeService.findFaqAnswer('كم السعر؟');
+  const sent = [];
+  const adapter = { send: async (_conversation, text) => { sent.push(text); return { ok: true }; } };
+  fake('post', /openrouter\.ai/, () => ({ choices: [{ message: { content: JSON.stringify({
+    reply_text: 'واضح إن ضغط الاستفسارات وتأخر الرد تحدٍ مهم لعيادتك. التكلفة بتتحدد بعد ما نفهم احتياجك، وبنقدر نرتب استشارة مجانية.',
+    business_type: 'عيادة أسنان',
+    customer_summary: 'تدير عيادة أسنان في عمّان، ويصلها نحو 50 استفساراً أسبوعياً، وتعاني من تأخر الرد وتسأل عن السعر.',
+    customer_requests: ['استفسار عن الأسعار', 'حل لتأخر الرد'],
+    buying_probability: 55
+  }) } }] }));
+
+  const conv = storageService.saveConversation({
+    id: 'compound-ingest', channel: 'whatsapp', external_user_id: phone,
+    customer_name: 'عميلة', business_type: null,
+    messages: [
+      { id: 'old-customer-question', sender: 'customer', content: 'كم السعر؟' },
+      { id: 'old-bot-answer', sender: 'bot', content: faq.a }
+    ]
+  });
+  await replyEngine.ingest({
+    channel: 'whatsapp', externalUserId: phone, customerName: 'عميلة',
+    text: compound, externalMessageId: 'compound-message-1', adapter
+  });
+  await waitForReply(conv.id);
+
+  const saved = storageService.getConversationById(conv.id);
+  assert.equal(sent.length, 1, 'the single customer message receives one reply');
+  assert.equal(saved.business_type, 'عيادة أسنان');
+  assert.match(saved.customer_summary, /عيادة أسنان/);
+  assert.match(saved.customer_requests, /استفسار عن الأسعار/);
+  assert.equal(saved.messages.filter(message => message.sender === 'customer' && message.content === compound).length, 1);
+});
+
 test('the fallback does not ask a customer with a known business type what their business is', async () => {
   const result = await aiService.generateReply({
     channel: 'whatsapp',

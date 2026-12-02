@@ -393,8 +393,8 @@ class AiService {
 مكالمة صوتية تأهيلية مع مساعد atlead الذكي (مرحلة إجبارية قبل أي موعد مع المهندس أو صاحب العمل أو المدرب):
 - عندما يطلب العميل حجز موعد، أو اجتماع، أو مكالمة، أو استشارة (سواء مع المهندس، صاحب العمل، المدرب، أو الإدارة)، أو يبدي رغبة في العمل أو الاستفسار عن الأسعار والتفاصيل: ممنوع منعاً باتاً حجز موعد مع المهندس/صاحب العمل مباشرة، وممنوع تحويله لموظف قبل إتمام مكالمة الـ AI الصوتية للتأكد من جديته ورغبته الحقيقية بالعمل وتأهيله!
 - ضع دائماً "offer_ai_call": true (النظام يضيف رابط المكالمة تلقائياً لآخر ردك). لا تكتب أي رابط بنفسك.
-- في نص ردك (reply_text): رحب به وأخبره بلطف: "أهلاً بك! لتأكيد وترتيب موعدك مع المهندس/صاحب العمل/المدرب بدقة، وفرنا لك مكالمة صوتية سريعة ومباشرة (دقائق بسيطة) مع مساعدنا الذكي بالصوت عبر الرابط أدناه؛ لنفهم تفاصيل عملك وتطلعاتك ونتأكد من جاهزية طلبك وجدية العمل، وبمجرد إتمامها بنثبت موعدك الرسمي فوراً."
-- إذا أصر العميل على مقابلة المهندس فوراً أو سأل عن الرابط مجدداً: أعد إرسال الرابط بلطف ("offer_ai_call": true) وأكد له أن هذه المكالمة السريعة شرط أساسي لتجهيز ملفه وتأكيد موعده الرسمي.
+- في نص ردك (reply_text): اشرح التسلسل بوضوح: مكالمة تأهيل قصيرة أولاً، ثم بعد اجتيازها تُعرض المواعيد المتاحة، ولا يتأكد الموعد إلا بعد اختيار العميل ونجاح الحجز. لا تعد بتثبيت تلقائي فور إنهاء المكالمة.
+- إذا أصر العميل على مقابلة المهندس فوراً أو سأل عن الرابط مجدداً: أعد إرسال الرابط بلطف ("offer_ai_call": true) وأكد له أن المكالمة شرط قبل عرض الأوقات؛ الموعد يتأكد فقط بعد اختياره ونجاح الحجز.
 - إذا وافق العميل أو أكد بعد عرض المكالمة (مثل: "اه تمام"، "اوك"، "يلا"، "تمام"، "موافق"، "أكيد"، "ماشي"): ضع فوراً "offer_ai_call": true وأرسل له الرابط فوراً، وممنوع نهائياً تحويله لموظف ("handoff_triggered": false).
 ${conversation.ai_call_status === 'offered' ? '- العميل وصله رابط المكالمة سابقاً؛ إذا كتب مجدداً أو طلبه مرة ثانية ضع "offer_ai_call": true وأعد إرساله فوراً.\n' : ''}`;
     const userPrompt = `
@@ -556,8 +556,14 @@ Your previous answer was in Arabic. The customer writes in English — return th
         const link = callService.publicUrl(session.token);
         if (!result.reply_text || /(مهند|الموظف|المهندس|فريقنا)\s*رح\s*يتواصل/i.test(result.reply_text) || (botAskedForCall && customerAgreed)) {
           result.reply_text = lang === 'en'
-            ? 'Glad to assist! Before confirming your appointment with the engineer or team, please join this quick AI voice call to qualify your requirements:'
-            : 'أكيد ويسعدنا جداً! وقبل تثبيت الموعد مع المهندس أو صاحب العمل، يسعدنا أولاً دخولك لمكالمة صوتية سريعة (دقائق بسيطة) مع مساعدنا الذكي بالصوت عبر الرابط أدناه؛ لنفهم تفاصيل عملك واحتياجك بدقة ونتأكد من جاهزية طلبك، وبعدها بنثبت موعدك الرسمي فوراً.';
+            ? 'Glad to help. Please complete this quick voice qualification first; if qualified, I will show available times, and your appointment is confirmed only after you choose a slot and booking succeeds:'
+            : 'يسعدنا نرتبلك الموعد. نبدأ بمكالمة تأهيل صوتية قصيرة؛ وبعد اجتيازها بنعرض الأوقات المتاحة، ويتأكد الموعد بعد اختيارك ونجاح الحجز:';
+        }
+        const prematureBookingPromise = /(?:بمجرد|بعد|حالما|once|after|immediately)[\s\S]{0,120}(?:نثبت|بنثبت|سنثبت|رح نثبت|نحجز|سيتم تثبيت|موعدك الرسمي|confirm your appointment|book your appointment)/i;
+        if (prematureBookingPromise.test(result.reply_text)) {
+          result.reply_text = lang === 'en'
+            ? 'Please complete this quick voice qualification first. If qualified, I will show available times; the appointment is confirmed only after you choose a slot and booking succeeds.'
+            : 'خلينا نبدأ بمكالمة التأهيل الصوتية. إذا اجتزتها، بنعرض الأوقات المتاحة؛ ويتأكد الموعد بعد اختيارك ونجاح الحجز.';
         }
         if (!result.reply_text.includes(session.token)) {
           result.reply_text = `${result.reply_text}\n\n${lang === 'en' ? 'Call link' : 'رابط المكالمة'}: ${link}`;
@@ -591,6 +597,19 @@ Your previous answer was in Arabic. The customer writes in English — return th
       // Booking safety net (does not rely on the model remembering):
       if (calendarBlock) {
         const lastBot = [...(conversation.messages || [])].reverse().find(m => m.sender === 'bot')?.content || '';
+        const mentionsAppointmentTime = /\d{1,2}:\d{2}|\d{1,2}\/\d{1,2}/.test(result.reply_text || '')
+          && /(موعد|مواعيد|متاح|اجتماع|استشار|meeting|appointment|available|slot)/i.test(result.reply_text || '');
+        if (wantsMeeting && mentionsAppointmentTime) {
+          const allowed = new Set(calendarService.promptedSlots(calendarBlock));
+          const mentioned = calendarService.offeredIn(result.reply_text);
+          if (!mentioned.length || mentioned.some(slot => !allowed.has(slot))) {
+            const options = [...allowed].slice(0, 3).map(slot => calendarService.label(calendarService.parseLocal(slot), lang));
+            result.reply_text = options.length
+              ? (lang === 'en' ? `The available times are: ${options.join(', ')}. Which one suits you?` : `الأوقات المتاحة حالياً: ${options.join('، ')}. أي وقت بناسبك؟`)
+              : (lang === 'en' ? 'There are no free times in the coming days. Our team can help arrange a suitable time.' : 'ما في أوقات متاحة خلال الأيام القادمة حالياً. بقدر أطلب من الفريق يرتب وقت مناسب.');
+            result.scheduling = true;
+          }
+        }
         // 1) The customer picked one of the times we just offered (or gave an exact date and time) → book it.
         const choice = calendarService.choiceFrom(incomingMessage, lastBot);
         if (!result.book_start && choice) result.book_start = choice;
@@ -811,7 +830,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
         const session = callService.createSession(conversation);
         const link = callService.publicUrl(session.token);
         return {
-          reply_text: `أكيد ويسعدنا جداً! وقبل تثبيت الموعد مع المهندس أو صاحب العمل، يسعدنا أولاً دخولك لمكالمة صوتية سريعة (دقائق بسيطة) مع مساعدنا الذكي بالصوت عبر الرابط أدناه لنفهم تفاصيل عملك واحتياجك بدقة، وبعدها بنثبت موعدك الرسمي فوراً:\n\nرابط المكالمة: ${link}`,
+          reply_text: `يسعدنا نرتبلك الموعد. نبدأ بمكالمة تأهيل صوتية قصيرة؛ وبعد اجتيازها بنعرض الأوقات المتاحة، ويتأكد الموعد بعد اختيارك ونجاح الحجز:\n\nرابط المكالمة: ${link}`,
           offer_ai_call: true,
           ai_call_offered: true,
           scheduling: true,

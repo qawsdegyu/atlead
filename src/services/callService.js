@@ -203,13 +203,34 @@ class CallService {
   instructions(session, conv, lang) {
     const knowledge = require('./knowledgeService');
     const cfg = this.getConfig();
+    const cal = require('./calendarService');
+    const timezone = cal.getConfig().timezone;
+    const formFacts = Object.entries(conv.form_answers || {}).filter(([, value]) => String(value || '').trim()).map(([key, value]) => {
+      const label = conv.form_answer_labels?.[key] || conv.form_answer_labels_en?.[key] || key;
+      return `${label}: ${String(value).slice(0, 1200)}`;
+    });
+    const recentCustomerMessages = (conv.messages || []).filter(message => message.sender === 'customer').slice(-6)
+      .map(message => String(message.content || '').replace(/\s+/g, ' ').trim().slice(0, 500)).filter(Boolean);
     const known = [
       conv.customer_name && !/عميل|مستخدم|متابع|Simulator/i.test(conv.customer_name) ? `الاسم: ${conv.customer_name}` : '',
       conv.company_name ? `الشركة: ${conv.company_name}` : '',
+      conv.job_title ? `المنصب: ${conv.job_title}` : '',
+      conv.location ? `الموقع: ${conv.location}` : '',
       conv.business_type ? `النشاط: ${conv.business_type}` : '',
       conv.customer_requests ? `طلباته: ${conv.customer_requests}` : '',
       conv.identified_problem ? `المشكلة: ${conv.identified_problem}` : '',
       conv.customer_summary ? `ملخص المحادثة الكتابية: ${conv.customer_summary}` : '',
+      conv.team_size ? `حجم الفريق: ${conv.team_size}` : '',
+      conv.monthly_volume ? `حجم الاستفسارات أو الرسائل: ${conv.monthly_volume}` : '',
+      conv.channels_used ? `قنوات التواصل: ${conv.channels_used}` : '',
+      conv.current_tools ? `الأدوات الحالية: ${conv.current_tools}` : '',
+      conv.goals ? `الأهداف: ${conv.goals}` : '',
+      conv.budget ? `الميزانية أو الاستعداد للاستثمار: ${conv.budget}` : '',
+      conv.timeline ? `موعد البدء المتوقع: ${conv.timeline}` : '',
+      conv.decision_maker ? `صفة صاحب القرار: ${conv.decision_maker}` : '',
+      conv.objections ? `الاعتراضات أو التردد: ${conv.objections}` : '',
+      formFacts.length ? `إجابات النموذج المحفوظة:\n${formFacts.join('\n')}` : '',
+      recentCustomerMessages.length ? `آخر ما ذكره العميل في الدردشة (ارجع إليه ولا تسأل عن معلومة وردت فيه):\n${recentCustomerMessages.map(text => `- ${text}`).join('\n')}` : '',
       conv.customer_phone ? `الهاتف: ${conv.customer_phone}` : '',
       conv.customer_email ? `البريد: ${conv.customer_email}` : ''
     ].filter(Boolean).join('\n');
@@ -229,15 +250,15 @@ class CallService {
 - رحّب بالعميل باسمه إذا كان معروفاً، وعرّف بنفسك كمساعد آت ليد الذكي، واستأذنه بدقائق بسيطة لفهم احتياجه وتجهيز ملفه للمهندس قبل الاجتماع.
 
 المرحلة 2: فهم العمل والتحدي الرئيسي (Situation & Pain Point)
-- لا تسأل عن معلومة مذكورة مسبقاً في "معلومات معروفة عن العميل" — أكّدها مباشرة (مثال: "شفت إن مجالكم تصنيع أبواب والتركيز ع تحسين الردود...").
-- ركّز على معرفة أكبر مشكلة تواجهه: هل هي بطء الردود؟ ضياع العملاء بعد الحملات؟ أو كثرة الرسائل وتشتت الفريق؟
+- لا تسأل عن معلومة مذكورة مسبقاً في "معلومات معروفة عن العميل" أو إجابات النموذج — أكّدها مباشرة (مثال: "شفت إن مجالكم تصنيع أبواب والتركيز ع تحسين الردود...").
+- اسأل عن التحدي الرئيسي فقط إذا لم يكن واضحاً من معلومات العميل؛ لا تكرر سؤالاً سبق أن أجاب عنه.
 
 المرحلة 3: قياس حجم النشاط والجدوى (Impact & Volume)
-- اسأل بلطف عن حجم الرسائل أو الاستفسارات اليومية/الشهرية، وكم شخص بالفريق يتولى الردود.
+- اسأل عن حجم الرسائل أو الاستفسارات وحجم الفريق فقط إذا لم تكن الإجابة موجودة في معلومات العميل أو إجابات النموذج؛ إذا كانت معروفة، أكّدها ولا تعد السؤال.
 - اربط حل آت ليد بمشكلته بجملة واحدة مقنعة.
 
 المرحلة 4: فحص الجدية وصاحب القرار (Decision & Urgency)
-- اسأل بلطف عما إذا كان هو صاحب القرار أو يوجد شركاء يفضّل حضورهم بالاجتماع، ومتى يرغب بالبدء.
+- اسأل عن صفة صاحب القرار أو موعد البدء فقط إذا لم تكن الإجابة موجودة في معلومات العميل؛ لا تعد سؤالاً معروفاً.
 
 المرحلة 5: عرض المواعيد وحجز الاجتماع مع المهندس (Action & Booking)
 - لا تعرض موعداً ولا تستدعِ أدوات التقويم إلا بعد توثيق نشاط تجاري حقيقي، ومشكلة واضحة يحلها atlead، وأن المتحدث صاحب القرار أو مفوض عنه، وأنه عبّر بنفسه عن نية واضحة للبدء أو مقابلة المهندس. لا تعتبر الفضول أو التردد أو طلب معرفة عامة تأهيلاً.
@@ -247,7 +268,7 @@ ${cfg.extra_questions ? `أسئلة إضافية من الإدارة:\n${cfg.ext
 قواعد إلزامية:
 - جاوب فقط من معلومات الشركة الرسمية. إذا سأل العميل عن تفاصيل هندسية أو برمجية دقيقة قل إن المهندس يوضحها بالاجتماع.
 - ممنوع تذكر أي سعر أو رقم من عندك؛ إذا سأل عن التكلفة أجب: "${pricing}" ثم انتقل لسؤالك التالي.
-- تاريخ اليوم (توقيت عمّان): ${this.todayAmman()}. لا تقترح أي موعد إلا من خلال نتيجة get_free_times.
+- تاريخ اليوم (${cal.timezoneLabel()}): ${this.todayCalendar()}. لا تقترح أي موعد إلا من خلال نتيجة get_free_times.
 
 معلومات معروفة عن العميل من المحادثة:
 ${known || '- لا يوجد'}
@@ -257,10 +278,11 @@ ${String(knowledge.groundingText() || '').slice(0, 14000)}`;
   }
 
   tools() {
+    const timezone = require('./calendarService').getConfig().timezone;
     return [
       {
         type: 'function', name: 'get_free_times',
-        description: 'Only after the customer is verified as a hot, qualified lead, get real free times from the engineer\'s calendar (Amman time).',
+        description: `Only after the customer is verified as a hot, qualified lead, get real free times from the engineer's calendar (${timezone}).`,
         parameters: { type: 'object', properties: {}, additionalProperties: false }
       },
       {
@@ -268,7 +290,7 @@ ${String(knowledge.groundingText() || '').slice(0, 14000)}`;
         description: 'Only for an explicitly qualified, hot lead who clearly selected one of the exact times you offered from get_free_times.',
         parameters: {
           type: 'object',
-          properties: { start: { type: 'string', description: 'Local Amman time, format YYYY-MM-DD HH:MM' } },
+          properties: { start: { type: 'string', description: `Local calendar time (${timezone}), format YYYY-MM-DD HH:MM` } },
           required: ['start'], additionalProperties: false
         }
       },
@@ -377,7 +399,7 @@ ${String(knowledge.groundingText() || '').slice(0, 14000)}`;
 - tool: null أو "get_free_times" أو "book_engineer_meeting" أو "end_call".
 - لاستخدام get_free_times أو book_engineer_meeting اترك say فارغاً، وضع في start الوقت بصيغة YYYY-MM-DD HH:MM عند الحجز. ستصلك النتيجة ثم تكمل.
 - end_call: ضع جملة الوداع في say.
-- تاريخ اليوم (توقيت عمّان): ${this.todayAmman()}.${(s.free_slots || []).length ? `
+- تاريخ اليوم (${require('./calendarService').timezoneLabel()}): ${this.todayCalendar()}.${(s.free_slots || []).length ? `
 - الأوقات المتاحة التي قرأتها من التقويم في هذه المكالمة (احجز بنفس قيمة start حرفياً):
 ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.label_ar}`).join('\n')}` : ''}`;
     const history = s.transcript.slice(-40, said ? -1 : undefined).map(l => ({ role: l.role === 'assistant' ? 'model' : 'user', text: l.text }));
@@ -419,10 +441,11 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     return out;
   }
 
-  todayAmman() {
+  todayCalendar() {
     const d = new Date();
-    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Amman', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-    const day = new Intl.DateTimeFormat('ar', { timeZone: 'Asia/Amman', weekday: 'long' }).format(d);
+    const timezone = require('./calendarService').getConfig().timezone;
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    const day = new Intl.DateTimeFormat('ar', { timeZone: timezone, weekday: 'long' }).format(d);
     return `${date} (${day})`;
   }
 
@@ -627,7 +650,7 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
       this.save(session);
       return {
         available: slots.length > 0,
-        timezone: 'Asia/Amman',
+        timezone: cal.getConfig().timezone,
         slots: session.free_slots,
         note: 'Offer two or three exact times from this list and wait for the customer to select one before booking. Do not invent, combine, or substitute times.'
       };
@@ -677,7 +700,9 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
    * when Google Calendar is not connected. Nothing is written to any real calendar.
    */
   async mockTool(session, conv, name, args) {
-    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Amman', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + 86400000));
+    const cal = require('./calendarService');
+    const timezone = cal.getConfig().timezone;
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + 86400000));
     const slots = ['10:00', '12:00', '16:00'].map(t => `${day} ${t}`);
     if (name === 'get_free_times') {
       const qualification = await this.checkBookingQualification(session, conv);
@@ -691,7 +716,7 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
       session.free_times_checked_at = new Date().toISOString();
       session.free_slots = slots.map(start => ({ start, label_ar: `بكرا الساعة ${start.slice(11)}`, label_en: `tomorrow at ${start.slice(11)}` }));
       this.save(session);
-      return { available: true, timezone: 'Asia/Amman', slots: session.free_slots };
+      return { available: true, timezone, slots: session.free_slots };
     }
     if (name === 'book_engineer_meeting') {
       if (!session.free_times_checked_at || !Array.isArray(session.free_slots) || !session.free_slots.length) return { booked: false, note: 'Not booked. First qualify the customer, call get_free_times, offer two or three of those times, and wait until the customer clearly agrees to one.' };
@@ -701,8 +726,8 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
       if (!this.customerConfirmedOfferedSlot(session, start, cal)) return { booked: false, note: 'Not booked. The customer has not clearly selected that exact offered time.' };
       const qualification = await this.checkBookingQualification(session, conv);
       if (!qualification.qualified) return { booked: false, qualification_required: true, note: 'Not booked: the customer is not verified as qualified.' };
-      const at = require('./calendarService')._zoned(start.slice(0, 10), Number(start.slice(11, 13)) * 60 + Number(start.slice(14, 16)), 'Asia/Amman');
-      const appointment = { appointment_at: at.toISOString(), appointment_label: `بكرا الساعة ${start.slice(11)} (تجريبي)`, appointment_link: 'https://meet.google.com/rehearsal-only', appointment_event_id: 'rehearsal' };
+      const at = cal._zoned(start.slice(0, 10), Number(start.slice(11, 13)) * 60 + Number(start.slice(14, 16)), timezone);
+      const appointment = { appointment_at: at.toISOString(), appointment_label: `${cal.label(at, 'ar')} (تجريبي)`, appointment_link: 'https://meet.google.com/rehearsal-only', appointment_event_id: 'rehearsal' };
       storageService.saveConversation({ id: conv.id, ...appointment, consultation_booked: true });
       session.appointment = appointment;
       this.save(session);

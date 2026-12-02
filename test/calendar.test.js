@@ -8,6 +8,7 @@ const storage = require('../src/services/storageService');
 const ai = require('../src/services/aiService');
 const cal = require('../src/services/calendarService');
 const crm = require('../src/services/crmService');
+const callService = require('../src/services/callService');
 
 const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const sa = { client_email: 'bot@proj.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
@@ -206,4 +207,77 @@ test('"13/11 الساعة 11:00" is read as 11:00 (not 01:00): a busy time gets 
   assert.equal(inserted.length, 0);
   assert.match(r.reply_text, /غير متاح/);
   assert.doesNotMatch(r.reply_text, /خارج أوقات/);
+});
+
+test('the full chat journey gates slots until qualification, then books only the customer-selected available time', async () => {
+  storage.updateSettings({ ai_call: { enabled: true } }, { skipDbSync: true });
+  const unqualified = { ...conv(), ai_call_status: 'offered', ai_call_qualified: false };
+  answers = [{
+    reply_text: 'بعد إكمال المكالمة بنثبت موعدك الرسمي فوراً، الأحد 30/11 الساعة 00:00.',
+    offer_ai_call: true,
+    book_start: `${tomorrow} 12:00`,
+    buying_probability: 95
+  }];
+  const qualification = await ai.generateReply(unqualified, 'بدي موعد مع المهندس');
+  assert.equal(inserted.length, 0, 'no event is created before the qualification passes');
+  assert.equal(qualification.appointment, null);
+  assert.equal(qualification.book_start, null);
+  assert.match(qualification.reply_text, /رابط المكالمة/);
+  assert.doesNotMatch(qualification.reply_text, /00:00|30\/11|بنثبت موعدك الرسمي فوراً/);
+  assert.equal(calls.filter(c => /calendar\/v3\/(freeBusy|calendars)/.test(c.url)).length, 0, 'Calendar is not queried before qualification');
+
+  const qualified = {
+    ...unqualified,
+    ai_call_status: 'completed',
+    ai_call_qualified: true,
+    messages: [{ sender: 'customer', content: 'بدي موعد مع المهندس' }, { sender: 'bot', content: qualification.reply_text }]
+  };
+  const available = await cal.suggestions(3);
+  assert.ok(available.length >= 2, 'the isolated calendar has selectable free times');
+  const [, tomorrowMonth, tomorrowDay] = tomorrow.split('-').map(Number);
+  answers = [{ reply_text: `المواعيد المتاحة بكرا ${tomorrowDay}/${tomorrowMonth} الساعة 00:00 أو الساعة 02:00. أي وقت بناسبك؟`, scheduling: true }];
+  const options = await ai.generateReply(qualified, 'بدي أشوف المواعيد المتاحة');
+  assert.equal(inserted.length, 0, 'showing options does not itself book');
+  const offered = cal.offeredIn(options.reply_text);
+  assert.ok(offered.length >= 2, 'the customer receives real free options');
+  assert.doesNotMatch(options.reply_text, /00:00|02:00/);
+  const renderedSlots = new Set(cal.promptedSlots(await cal.promptBlock(qualified)));
+  assert.ok(offered.every(slot => renderedSlots.has(slot)), 'every displayed time is in the server-built calendar availability list');
+
+  const chosen = offered[0];
+  const [, month, day] = chosen.slice(0, 10).split('-').map(Number);
+  const chosenText = `تمام، ${day}/${month} الساعة ${chosen.slice(11)} بناسبني`;
+  answers = [{ reply_text: 'تمام، سأتابع طلبك.' }];
+  const booked = await ai.generateReply({
+    ...qualified,
+    messages: [...qualified.messages, { sender: 'customer', content: 'بدي أشوف المواعيد المتاحة' }, { sender: 'bot', content: options.reply_text }]
+  }, chosenText);
+  assert.equal(inserted.length, 1, 'only the selected slot creates an event');
+  assert.equal(inserted[0].start.dateTime, cal.parseLocal(chosen).toISOString());
+  assert.match(booked.reply_text, /تم تأكيد موعد استشارتك/);
+  assert.ok(booked.appointment);
+  assert.equal(crm.shouldHandoff(booked), true);
+});
+
+test('invalid calendar settings fail safe to weekday daytime hours and invalid timezone falls back to Amman', () => {
+  storage.updateSettings({ calendar: { days: null, start: 'invalid', end: '25:90', timezone: 'Not/A_Real_Zone' } }, { skipDbSync: true });
+  const cfg = cal.getConfig();
+  assert.deepEqual(cfg.days, [0, 1, 2, 3, 4]);
+  assert.equal(cfg.start, '09:00');
+  assert.equal(cfg.end, '17:00');
+  assert.equal(cfg.timezone, 'Asia/Amman');
+  assert.deepEqual(cal.dayWindow(cfg), { start: 540, end: 1020 });
+});
+
+test('configured non-Amman timezone is named accurately in availability and booking confirmation', async () => {
+  storage.updateSettings({ calendar: { timezone: 'America/New_York', days: [0, 1, 2, 3, 4, 5, 6], start: '09:00', end: '17:00', min_notice_hours: 0, days_ahead: 3 } }, { skipDbSync: true });
+  busy = [];
+  const block = await cal.promptBlock(conv());
+  assert.match(block, /بتوقيت America\/New_York/);
+  const targetDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + 86400000));
+  const start = `${targetDay} 12:00`;
+  const result = await cal.book({ start, conv: conv(), lang: 'en' });
+  assert.equal(result.ok, true);
+  assert.match(result.reply, /\(America\/New_York time\)/);
+  assert.doesNotMatch(result.reply, /Amman time/);
 });

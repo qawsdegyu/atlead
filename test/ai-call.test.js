@@ -290,6 +290,34 @@ test('call booking requires an exact slot offered by the assistant and selected 
   assert.equal(calls.filter(c => /calendar\/v3\/calendars\/.+\/events/.test(c.url)).length, 0);
 });
 
+test('qualification instructions reuse saved profile and form facts and follow the configured calendar timezone', () => {
+  let conv = newConv('هبة');
+  storage.addMessage(conv.id, { sender: 'customer', content: 'عندي 6 أشخاص بالفريق وحوالي 400 رسالة شهرياً.' });
+  conv = storage.saveConversation({
+    id: conv.id,
+    team_size: '6 أشخاص',
+    monthly_volume: '400 رسالة شهرياً',
+    channels_used: 'واتساب وإنستغرام',
+    current_tools: 'رد يدوي',
+    goals: 'الرد بسرعة وحجز المواعيد',
+    decision_maker: 'المالكة',
+    form_answers: { monthly_inquiries: '400 رسالة شهرياً' },
+    form_answer_labels: { monthly_inquiries: 'عدد الاستفسارات الشهرية' }
+  });
+  storage.updateSettings({ calendar: { timezone: 'America/New_York' } }, { skipDbSync: true });
+  const session = callService.createSession(conv);
+  const prompt = callService.instructions(session, conv, 'ar');
+  assert.match(prompt, /حجم الفريق: 6 أشخاص/);
+  assert.match(prompt, /حجم الاستفسارات أو الرسائل: 400 رسالة شهرياً/);
+  assert.match(prompt, /عدد الاستفسارات الشهرية: 400 رسالة شهرياً/);
+  assert.match(prompt, /آخر ما ذكره العميل في الدردشة/);
+  assert.match(prompt, /حوالي 400 رسالة شهرياً/);
+  assert.match(prompt, /لا تعد السؤال/);
+  assert.match(prompt, /America\/New_York/);
+  assert.match(callService.tools()[0].description, /America\/New_York/);
+  assert.match(callService.tools()[1].parameters.properties.start.description, /America\/New_York/);
+});
+
 test('a rehearsal uses only simulated times and cannot create a Google Calendar event', async () => {
   const conv = newConv('محاكاة');
   const s = callService.createSession(conv);

@@ -22,9 +22,9 @@ const DEFAULTS = {
   enabled: false,
   calendar_id: '',
   timezone: 'Asia/Amman',
-  days: [0, 1, 2, 3, 4, 5, 6],
+  days: [0, 1, 2, 3, 4],
   start: '09:00',
-  end: '21:00',
+  end: '17:00',
   all_day: false, // engineer available around the clock
   duration_minutes: 30,
   min_notice_hours: 2,
@@ -37,6 +37,15 @@ const toMin = (hhmm) => { const [h, m] = String(hhmm || '0:0').split(':').map(Nu
 const pad = (n) => String(n).padStart(2, '0');
 const hhmm = (min) => `${pad(Math.floor(min / 60) % 24)}:${pad(min % 60)}`;
 const b64url = (s) => Buffer.from(s).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+const validClock = (value, fallback) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || '')) ? String(value) : fallback;
+
+function validTimezone(value) {
+  try {
+    const timezone = String(value || '').trim();
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format(new Date());
+    return timezone;
+  } catch { return DEFAULTS.timezone; }
+}
 
 function localParts(date, tz) {
   const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -64,11 +73,20 @@ class CalendarService {
     const s = storageService.getSettings();
     const cfg = { ...DEFAULTS, ...(s.calendar || {}) };
     cfg.days = (Array.isArray(cfg.days) ? cfg.days : DEFAULTS.days).map(Number).filter(d => d >= 0 && d <= 6);
+    cfg.timezone = validTimezone(cfg.timezone);
+    cfg.start = validClock(cfg.start, DEFAULTS.start);
+    cfg.end = validClock(cfg.end, DEFAULTS.end);
     cfg.duration_minutes = Math.min(180, Math.max(15, Number(cfg.duration_minutes) || 30));
     cfg.min_notice_hours = Math.max(0, Number(cfg.min_notice_hours ?? 2));
     cfg.days_ahead = Math.min(30, Math.max(1, Number(cfg.days_ahead) || 7));
     cfg.calendar_id = String(cfg.calendar_id || '').trim();
     return cfg;
+  }
+
+  timezoneLabel(lang = 'ar') {
+    const timezone = this.getConfig().timezone;
+    if (timezone === 'Asia/Amman') return lang === 'en' ? 'Amman time' : 'بتوقيت عمّان';
+    return lang === 'en' ? `${timezone} time` : `بتوقيت ${timezone}`;
   }
 
   serviceAccount() {
@@ -224,7 +242,7 @@ class CalendarService {
     let end = toMin(cfg.end || '21:00');
     // Clamp to daytime business hours: never start at midnight or early morning (before 08:30)
     if (start < 480) start = 540; // if 00:00 or unset, default to 09:00
-    if (end <= start || end > 1320) end = 1260; // default to 21:00
+    if (end <= start || end > 1320) end = toMin(DEFAULTS.end);
     return { start, end };
   }
 
@@ -310,7 +328,7 @@ class CalendarService {
     const booked = conv.appointment_at && new Date(conv.appointment_at).getTime() > Date.now()
       ? `\n- العميل عنده موعد محجوز: ${conv.appointment_label}${conv.appointment_link ? ` — رابط الاجتماع: ${conv.appointment_link}` : ''}. لا تحجز موعداً جديداً إلا إذا طلب تغيير الموعد.` : '';
     return `
-مواعيد الاستشارة المجانية (من تقويم ${cfg.engineer_name} مباشرة — أوقات بداية متاحة فعلياً، بتوقيت عمّان، الاجتماع أونلاين ومدته ${cfg.duration_minutes} دقيقة):
+مواعيد الاستشارة المجانية (من تقويم ${cfg.engineer_name} مباشرة — أوقات بداية متاحة فعلياً، ${this.timezoneLabel()}، الاجتماع أونلاين ومدته ${cfg.duration_minutes} دقيقة):
 ${lines.length ? lines.join('\n') : '- لا توجد أوقات متاحة خلال الأيام القادمة.'}${booked}
 قواعد المواعيد:
 - إذا العميل حابب يحجز استشارة أو اجتماع، أو سأل إذا في موعد فاضي: اقترح وقتين أو ثلاثة من الأوقات فوق حرفياً، مع اليوم والتاريخ (مثل "الأحد 16/11 الساعة 10:00"). ممنوع تذكر فترات "من–إلى"، وممنوع تقترح أي وقت غير مكتوب فوق.
@@ -322,6 +340,17 @@ ${lines.length ? lines.join('\n') : '- لا توجد أوقات متاحة خل�
 - خلال اختيار الموعد لا تحوّل العميل لموظف ولا ترسل رسالة التحويل.
 - إذا طلب العميل تغيير موعده المحجوز: نفس الطريقة، والنظام ينقل الموعد.
 `;
+  }
+
+  /** Exact YYYY-MM-DD HH:MM starts rendered in the promptBlock above. */
+  promptedSlots(block) {
+    const slots = [];
+    for (const line of String(block || '').split('\n')) {
+      const match = line.match(/\((\d{4}-\d{2}-\d{2})\):\s*([^\n]+)/);
+      if (!match) continue;
+      for (const time of match[2].match(/\b(?:[01]\d|2[0-3]):[0-5]\d\b/g) || []) slots.push(`${match[1]} ${time}`);
+    }
+    return [...new Set(slots)];
   }
 
   /** Is this exact slot inside the booking rules and free right now? */
@@ -558,8 +587,8 @@ ${lines.length ? lines.join('\n') : '- لا توجد أوقات متاحة خل�
     };
     const when = this.label(start, lang);
     const reply = en
-      ? `Your consultation is confirmed for ${when} (Amman time). It is an online meeting of ${cfg.duration_minutes} minutes.${link ? `\nMeeting link: ${link}` : '\nWe will send you the meeting link before the meeting.'}\nIf you need to change the time, just tell me.`
-      : `تم تأكيد موعد استشارتك يوم ${when} (بتوقيت عمّان)، والاجتماع أونلاين ومدته ${cfg.duration_minutes} دقيقة.${link ? `\nرابط الاجتماع: ${link}` : '\nسنرسل لك رابط الاجتماع قبل الموعد.'}\nإذا احتجت تغيير الموعد، أخبرني.`;
+      ? `Your consultation is confirmed for ${when} (${this.timezoneLabel('en')}). It is an online meeting of ${cfg.duration_minutes} minutes.${link ? `\nMeeting link: ${link}` : '\nWe will send you the meeting link before the meeting.'}\nIf you need to change the time, just tell me.`
+      : `تم تأكيد موعد استشارتك يوم ${when} (${this.timezoneLabel('ar')})، والاجتماع أونلاين ومدته ${cfg.duration_minutes} دقيقة.${link ? `\nرابط الاجتماع: ${link}` : '\nسنرسل لك رابط الاجتماع قبل الموعد.'}\nإذا احتجت تغيير الموعد، أخبرني.`;
 
     // Tell the team on Telegram (in the background).
     try {

@@ -8,6 +8,7 @@ const path = require('path');
 
 const storage = require('../src/services/storageService');
 const sb = require('../src/services/supabaseService');
+const knowledgeService = require('../src/services/knowledgeService');
 
 // ---- in-memory Supabase (same methods the app calls) ----
 const db = { kv: {}, files: {}, conversations: {}, messages: [], notifications: [] };
@@ -48,7 +49,10 @@ test('every customer conversation and message is written to the database', async
   assert.equal(db.messages.filter(m => m.conv === conv.id).length, 3, 'only the new message is added, nothing duplicated');
 });
 
-test('AI memory: a returning customer the server forgot is restored from the database and the AI sees the history', async () => {
+test('AI memory: a returning customer the server forgot is restored from the database and the AI sees the history', async t => {
+  const originalRefresh = knowledgeService.refreshIfStale;
+  knowledgeService.refreshIfStale = async () => true;
+  t.after(() => { knowledgeService.refreshIfStale = originalRefresh; });
   storage.updateSettings({ ai: { openrouter_api_key: 'sk-or-x', provider: 'openrouter' }, bot: { reply_delay_seconds: 0, typing_indicator: false } }, { skipDbSync: true });
   let aiRequest = null;
   fake('post', /openrouter\.ai/, (req) => {

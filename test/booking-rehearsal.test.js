@@ -9,11 +9,14 @@ const rehearsal = require('../src/services/bookingRehearsal');
 const amman = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Amman', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 const tomorrow = amman(new Date(Date.now() + 86400000));
 const [, M, D] = tomorrow.split('-').map(Number);
+const tomorrowWeekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(
+  new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Amman', weekday: 'short' }).format(new Date(`${tomorrow}T12:00:00Z`))
+);
 let answers;
 
 test.beforeEach(() => {
   reset();
-  storage.updateSettings({ ai: { openrouter_api_key: 'sk-or-x', provider: 'openrouter' }, calendar: { enabled: false }, ai_call: { enabled: false } }, { skipDbSync: true });
+  storage.updateSettings({ ai: { openrouter_api_key: 'sk-or-x', provider: 'openrouter' }, calendar: { enabled: false, days: [tomorrowWeekday], days_ahead: 1 }, ai_call: { enabled: false } }, { skipDbSync: true });
   fake('post', /openrouter\.ai/, (req) => {
     const prompt = req.body.messages.map(m => m.content).join('\n');
     const line = prompt.split('\n').find(l => l.includes(`(${tomorrow}):`)) || '';

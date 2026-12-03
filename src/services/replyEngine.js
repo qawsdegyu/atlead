@@ -23,6 +23,7 @@ const supabaseService = require('./supabaseService');
 const crmService = require('./crmService');
 const notificationService = require('./notificationService');
 const aiService = require('./aiService');
+const customerMemoryService = require('./customerMemoryService');
 
 const DEFAULT_DELAY_SECONDS = 3;
 const BOOT_TIME = Date.now();
@@ -246,13 +247,21 @@ class ReplyEngine {
     });
     supabaseService.saveMessage(customerMsg, conv.id).catch(() => {});
 
-    // Capture phone / email / business type / requests the customer types — immediate extraction.
+    // Persist explicit customer facts immediately, including corrections and answers
+    // to one clearly identified question from the previous turn.
     const contact = extractContact(text, conv);
     const fresh = storageService.getConversationById(conv.id);
+    const memoryConv = customerMemoryService.enrichConversation(fresh);
     const contactPatch = {};
     if (contact.phone && !fresh.customer_phone) contactPatch.customer_phone = contact.phone;
     if (contact.email && !fresh.customer_email) contactPatch.customer_email = contact.email;
-    if (contact.business_type && !fresh.business_type) contactPatch.business_type = contact.business_type;
+    const latestBusinessFact = memoryConv.customer_facts?.business_type;
+    if (latestBusinessFact?.value && latestBusinessFact.source === 'customer_message' && latestBusinessFact.message_id === customerMsg.id) {
+      contactPatch.business_type = latestBusinessFact.value;
+    } else if (contact.business_type && !fresh.business_type) {
+      contactPatch.business_type = contact.business_type;
+    }
+    contactPatch.customer_facts = memoryConv.customer_facts;
     if (contact.customer_requests) {
       contactPatch.customer_requests = mergeCustomerRequests(fresh.customer_requests, contact.customer_requests);
     }

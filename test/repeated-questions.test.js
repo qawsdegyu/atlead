@@ -50,6 +50,94 @@ test('a paraphrased repeat of an answered FAQ gets the approved answer without a
   assert.equal(calls.filter(call => /openrouter/.test(call.url)).length, 0, 'approved knowledge handles an already-answered FAQ without a model round trip');
 });
 
+test('a standalone price question uses the latest approved FAQ answer instead of free-form model text', async t => {
+  process.env.OPENROUTER_API_KEY = 'sk-or-test';
+  const priorFaq = knowledgeService.remoteFaq;
+  const priorStatus = knowledgeService.remoteKnowledgeStatus;
+  const priorRefresh = knowledgeService.refreshIfStale;
+  t.after(() => {
+    knowledgeService.remoteFaq = priorFaq;
+    knowledgeService.remoteKnowledgeStatus = priorStatus;
+    knowledgeService.refreshIfStale = priorRefresh;
+  });
+  knowledgeService.remoteKnowledgeStatus = 'loaded';
+  knowledgeService.remoteFaq = [{
+    q: 'كم أسعاركم؟', keywords: ['سعر', 'اسعار', 'كم اسعاركم'],
+    a: 'الأسعار تختلف حسب نطاق النظام. جواب لوحة المعرفة المحدّث: نحدد التكلفة بعد فهم المتطلبات.'
+  }];
+  knowledgeService.refreshIfStale = async () => true;
+  fake('post', /openrouter\.ai/, () => ({ choices: [{ message: { content: JSON.stringify({ reply_text: 'رد عام لا علاقة له بالسعر.' }) } }] }));
+
+  const result = await aiService.generateReply({ channel: 'whatsapp', messages: [] }, 'كم أسعاركم؟');
+  assert.equal(result.source, 'knowledge_faq');
+  assert.match(result.reply_text, /جواب لوحة المعرفة المحدّث/);
+  assert.equal(calls.filter(call => /openrouter/.test(call.url)).length, 0);
+});
+
+test('a weak keyword overlap does not make an unrelated question look like a standalone FAQ', () => {
+  const result = aiService.approvedFaqResult({}, 'شركتكم جديدة؟');
+  assert.equal(result, null);
+});
+
+test('a company-age question is answered directly without inventing a founding year when none is documented', async t => {
+  const prior = {
+    status: knowledgeService.remoteKnowledgeStatus,
+    documents: knowledgeService.remoteDocuments,
+    faq: knowledgeService.remoteFaq,
+    refresh: knowledgeService.refreshIfStale
+  };
+  t.after(() => {
+    knowledgeService.remoteKnowledgeStatus = prior.status;
+    knowledgeService.remoteDocuments = prior.documents;
+    knowledgeService.remoteFaq = prior.faq;
+    knowledgeService.refreshIfStale = prior.refresh;
+  });
+  knowledgeService.remoteKnowledgeStatus = 'loaded';
+  knowledgeService.remoteDocuments = [{ title: 'Company info', text: 'atlead develops AI sales systems.' }];
+  knowledgeService.remoteFaq = [];
+  knowledgeService.refreshIfStale = async () => true;
+
+  const result = await aiService.generateReply({ channel: 'whatsapp', messages: [] }, 'شركتكم جديدة؟');
+
+  assert.equal(result.source, 'knowledge_unknown_fact');
+  assert.match(result.reply_text, /ما عندي تاريخ تأسيس موثّق/);
+  assert.match(result.reply_text, /أدق جواب يكون من الفريق/);
+  assert.doesNotMatch(result.reply_text, /\b(?:19|20)\d{2}\b/);
+  assert.equal(calls.length, 0, 'the direct answer does not send this known-unknown fact to the model');
+  assert.match(knowledgeService.getSystemPrompt(), /سؤال عمر الشركة\/تأسيسها/);
+});
+
+test('a warm worker refreshes Supabase knowledge after its cache TTL and coalesces concurrent refreshes', async t => {
+  const originalLoad = knowledgeService.loadFromSupabase;
+  const priorStatus = knowledgeService.remoteKnowledgeStatus;
+  const priorCheckedAt = knowledgeService.remoteKnowledgeCheckedAt;
+  const priorPromise = knowledgeService.remoteKnowledgeRefreshPromise;
+  let loads = 0;
+  t.after(() => {
+    knowledgeService.loadFromSupabase = originalLoad;
+    knowledgeService.remoteKnowledgeStatus = priorStatus;
+    knowledgeService.remoteKnowledgeCheckedAt = priorCheckedAt;
+    knowledgeService.remoteKnowledgeRefreshPromise = priorPromise;
+  });
+
+  knowledgeService.remoteKnowledgeStatus = 'loaded';
+  knowledgeService.remoteKnowledgeCheckedAt = 0;
+  knowledgeService.remoteKnowledgeRefreshPromise = null;
+  knowledgeService.loadFromSupabase = async () => {
+    loads++;
+    await new Promise(resolve => setTimeout(resolve, 5));
+    knowledgeService.remoteKnowledgeCheckedAt = Date.now();
+    knowledgeService.remoteKnowledgeStatus = 'loaded';
+    return true;
+  };
+
+  const refreshed = await Promise.all([knowledgeService.refreshIfStale(), knowledgeService.refreshIfStale()]);
+  assert.deepEqual(refreshed, [true, true]);
+  assert.equal(loads, 1, 'simultaneous incoming messages share one Supabase refresh');
+  await knowledgeService.refreshIfStale();
+  assert.equal(loads, 1, 'fresh knowledge is not fetched again before the 15-second TTL expires');
+});
+
 test('a compound answer is not short-circuited by a previously answered FAQ keyword', async () => {
   process.env.OPENROUTER_API_KEY = 'sk-or-test';
   const compound = 'أنا صاحبة عيادة أسنان في عمّان، بيوصلني 50 استفسار بالأسبوع، وأكثر مشكلة عندي تأخر الرد، وبالمناسبة كم السعر؟';
@@ -116,14 +204,14 @@ test('one compound inbound message schedules one reply and stores all AI-provide
   assert.equal(saved.messages.filter(message => message.sender === 'customer' && message.content === compound).length, 1);
 });
 
-test('the fallback does not ask a customer with a known business type what their business is', async () => {
+test('an approved services FAQ does not ask a customer with a known business type what their business is', async () => {
   const result = await aiService.generateReply({
     channel: 'whatsapp',
     business_type: 'تجارة أقمشة',
     messages: []
   }, 'شو بتعملوا؟ شو خدماتكم؟');
 
-  assert.equal(result.source, 'fallback');
+  assert.equal(result.source, 'knowledge_faq');
   assert.match(result.reply_text, /بنساعد الشركات/);
   assert.doesNotMatch(result.reply_text, /شو نوع شغلك|شو طبيعة شغلك|what kind of business/i);
   assert.match(result.reply_text, /تحدي|مبيعات|متابعة/);

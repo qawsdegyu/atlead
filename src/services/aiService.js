@@ -3,6 +3,7 @@ const fs = require('fs');
 const knowledgeService = require('./knowledgeService');
 const storageService = require('./storageService');
 const calendarService = require('./calendarService');
+const customerMemoryService = require('./customerMemoryService');
 
 function normalizeArabic(text) {
   if (!text) return '';
@@ -101,6 +102,25 @@ class AiService {
     return /(?:نوع|طبيعة|مجال)\s*(?:شغلكم?|عملكم?|نشاطكم?)|what\s+(?:kind|type)\s+of\s+(?:business|work)/i.test(String(text || ''));
   }
 
+  isCompanyAgeQuestion(text) {
+    const normalized = this.normalizeQuestion(text);
+    const mentionsCompany = /(?:atlead|شركه|شركتكم|شركتنا|الشركه|company)/i.test(normalized);
+    const asksAge = /(?:جديد|حديث|عمر|تاسس|تاسيس|متي بدات|من متي|founded|established|how old|since when)/i.test(normalized);
+    return mentionsCompany && asksAge;
+  }
+
+  hasVerifiedCompanyFoundation() {
+    const source = this.normalizeQuestion(knowledgeService.groundingText())
+      .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+    const marker = /(?:تاسست|تاريخ تاسيس|سنه تاسيس|founded|established|incorporated|foundation year)/g;
+    let match;
+    while ((match = marker.exec(source))) {
+      const context = source.slice(Math.max(0, match.index - 40), match.index + match[0].length + 100);
+      if (/\b(?:19|20)\d{2}\b/.test(context)) return true;
+    }
+    return false;
+  }
+
   finalQuestion(text, questionAt) {
     return String(text).slice(this.finalQuestionStart(text, questionAt), questionAt + 1).trim();
   }
@@ -194,6 +214,26 @@ class AiService {
       buying_probability: Number(conversation.interest_score) || (pricing ? 55 : 45),
       handoff_triggered: false,
       source: 'knowledge_repeat'
+    };
+  }
+
+  approvedFaqResult(conversation, incomingMessage) {
+    const repeated = this.repeatedFaqResult(conversation, incomingMessage);
+    if (repeated) return repeated;
+    const faq = knowledgeService.findFaqAnswer(incomingMessage);
+    // Only short, standalone FAQ questions are answered deterministically.
+    // Compound messages and weak keyword matches must still reach the model.
+    if (!this.isStandaloneFaqMessage(incomingMessage, faq)) return null;
+    const pricing = /سعر|تكلف|كلفه|price|cost/i.test(normalizeArabic(faq.q));
+    return {
+      reply_text: this.formatFaqAnswer(faq, conversation),
+      identified_problem: pricing ? 'استفسار عن الأسعار' : faq.q,
+      proposed_solution: pricing ? 'جلسة استشارة مجانية لتحديد الحل والتكلفة' : null,
+      lead_stage: conversation.lead_stage || 'discovery',
+      classification: conversation.classification || 'Warm',
+      buying_probability: Number(conversation.interest_score) || (pricing ? 55 : 45),
+      handoff_triggered: false,
+      source: 'knowledge_faq'
     };
   }
 
@@ -342,6 +382,10 @@ class AiService {
   }
 
   async generateReply(conversation, incomingMessage) {
+    conversation = customerMemoryService.enrichConversation(conversation || {});
+    // Warm workers can outlive the admin's save request, so periodically refresh
+    // the shared Supabase source without requiring a server restart or redeploy.
+    await knowledgeService.refreshIfStale().catch(() => {});
     // A voice note we couldn't transcribe is never treated as a normal question
     // (that used to trigger a generic welcome). Alone → honest retry request;
     // mixed with text → the AI sees a clear note instead of a raw marker.
@@ -363,8 +407,26 @@ class AiService {
     }
     if (voiceFailed) incomingMessage = `${incomingMessage}
 (ملاحظة: العميل بعث كمان رسالة صوتية ما انفهمت — اطلب منه يعيدها إذا لزم)`;
-    const repeatedFaq = this.repeatedFaqResult(conversation, incomingMessage);
-    if (repeatedFaq) return repeatedFaq;
+    const approvedFaq = this.approvedFaqResult(conversation, incomingMessage);
+    if (approvedFaq) {
+      approvedFaq.reply_text = customerMemoryService.removeAnsweredQuestions(approvedFaq.reply_text, conversation);
+      return approvedFaq;
+    }
+    if (this.isCompanyAgeQuestion(incomingMessage) && !this.hasVerifiedCompanyFoundation()) {
+      const lang = this.detectLanguage(incomingMessage);
+      return {
+        reply_text: lang === 'en'
+          ? 'I don’t have a verified founding date for atlead in the approved information, so I don’t want to guess. The team can confirm it.'
+          : 'ما عندي تاريخ تأسيس موثّق لـ atlead بالمعلومات المعتمدة، فما بدي أخمّن؛ أدق جواب يكون من الفريق.',
+        identified_problem: 'استفسار عن عمر الشركة أو سنة تأسيسها',
+        proposed_solution: 'التحقق من الفريق',
+        lead_stage: conversation.lead_stage || 'discovery',
+        classification: conversation.classification || 'Warm',
+        buying_probability: Number(conversation.interest_score) || 35,
+        handoff_triggered: false,
+        source: 'knowledge_unknown_fact'
+      };
+    }
     const systemPrompt = knowledgeService.getSystemPrompt();
 
     // Prepare message history
@@ -377,8 +439,7 @@ class AiService {
     const daysSince = lastMsgAt ? Math.floor((Date.now() - new Date(lastMsgAt).getTime()) / 86400000) : 0;
 
     const lang = this.detectLanguage(incomingMessage);
-    const formFacts = Object.entries(conversation.form_answers || {}).filter(([, value]) => String(value || '').trim()).map(([key, value]) => `- ${(conversation.form_answer_labels || {})[key] || key}: ${String(value).slice(0, 1600)}`);
-    const formMemory = formFacts.length ? `\nإجابات نموذج العميل المحفوظة (حقائق مؤكدة من العميل؛ لا تسأله عنها مجدداً، وابنِ ردك عليها):\n${formFacts.join('\n')}\n` : '';
+    const formMemory = customerMemoryService.promptText(conversation);
     // AI voice qualification is mandatory before showing or booking engineer slots.
     const callService = require('./callService');
     const callOn = !!(conversation.id && callService.isActive());
@@ -636,7 +697,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
           result.scheduling = true;
         }
       }
-      result.reply_text = this.avoidAnsweredFormQuestion(this.avoidKnownBusinessQuestion(result.reply_text, conversation), conversation);
+      result.reply_text = customerMemoryService.removeAnsweredQuestions(result.reply_text, conversation);
       return { ...result, source: 'ai' };
     } catch (err) {
       if (err.message !== 'NO_AI_KEY') console.error('[AI] All providers failed — using the knowledge-file fallback.');
@@ -644,7 +705,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
 
     // Last resort (no working AI key): approved answers from the company files, never repeated.
     const fallback = this.ruleBasedReply(conversation, incomingMessage);
-    fallback.reply_text = this.avoidAnsweredFormQuestion(this.avoidKnownBusinessQuestion(fallback.reply_text, conversation), conversation);
+    fallback.reply_text = customerMemoryService.removeAnsweredQuestions(fallback.reply_text, conversation);
     return { ...fallback, source: 'fallback' };
   }
 

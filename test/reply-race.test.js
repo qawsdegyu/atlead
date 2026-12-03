@@ -55,17 +55,17 @@ function adapter(sent) {
 test('a new customer message during AI generation is included before the bot sends its answer', async () => {
   const sent = [];
   const channelAdapter = adapter(sent);
-  await replyEngine.ingest({ channel: 'whatsapp', externalUserId: '+962790000101', customerName: 'عميل', text: 'كم السعر؟', adapter: channelAdapter });
+  await replyEngine.ingest({ channel: 'whatsapp', externalUserId: '+962790000101', customerName: 'عميل', text: 'حاب أشرحلكم وضعي بالتفصيل', adapter: channelAdapter });
   await firstReplyStarted;
-  await replyEngine.ingest({ channel: 'whatsapp', externalUserId: '+962790000101', customerName: 'عميل', text: 'وهل يوجد اشتراك شهري؟', adapter: channelAdapter });
+  await replyEngine.ingest({ channel: 'whatsapp', externalUserId: '+962790000101', customerName: 'عميل', text: 'وفي نقطة ثانية عن طريقة شغلي', adapter: channelAdapter });
   releaseFirstReply();
   await waitForIdle();
 
   assert.equal(generationCount, 2, 'the stale draft is discarded and regenerated');
   assert.deepEqual(sent, ['answer-2'], 'only the regenerated answer is sent');
   const secondPrompt = JSON.stringify(calls.filter(c => /openrouter\.ai/.test(c.url))[1]?.body?.messages || []);
-  assert.match(secondPrompt, /كم السعر\؟/);
-  assert.match(secondPrompt, /اشتراك شهري/);
+  assert.match(secondPrompt, /حاب أشرحلكم وضعي بالتفصيل/);
+  assert.match(secondPrompt, /وفي نقطة ثانية عن طريقة شغلي/);
 });
 
 test('human takeover while the model is thinking invalidates the pending bot response', async () => {

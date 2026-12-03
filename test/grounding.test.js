@@ -15,13 +15,13 @@ test.beforeEach(() => {
 
 const conv = { channel: 'whatsapp', messages: [], customer_name: 'سامي' };
 
-test('an invented price is replaced by the approved pricing answer', async () => {
+test('a standalone price question uses the approved answer without sending a model-generated price', async () => {
   answers = [{ reply_text: 'نظامنا بيبدأ من 500 دينار شهرياً', buying_probability: 40 }];
   const r = await ai.generateReply(conv, 'كم السعر؟');
   assert.doesNotMatch(r.reply_text, /500/);
   assert.match(r.reply_text, /استشارة مجانية/);
-  assert.equal(r.grounding_fixed, true);
-  assert.equal(calls.filter(c => /openrouter/.test(c.url)).length, 1, 'prices are never retried — straight to the safe answer');
+  assert.equal(r.source, 'knowledge_faq');
+  assert.equal(calls.filter(c => /openrouter/.test(c.url)).length, 0, 'the approved FAQ handles a standalone pricing question directly');
 });
 
 test('an invented figure is rewritten once; a clean rewrite is used', async () => {

@@ -1,5 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 const storageService = require('./storageService');
+const customerMemoryService = require('./customerMemoryService');
 
 /**
  * Accepts any form people paste and returns the project URL Supabase expects:
@@ -226,6 +227,7 @@ class SupabaseService {
   async saveConversation(conv) {
     if (!this.getClient() || !conv) return null;
     try {
+      conv = customerMemoryService.enrichConversation(conv);
       const record = {
         channel: conv.channel,
         external_user_id: conv.external_user_id,
@@ -244,7 +246,7 @@ class SupabaseService {
           local_id: conv.id,
           ...(conv.last_read_at ? { last_read_at: conv.last_read_at } : {}),
           // Consultation booked in Google Calendar (kept in metadata: no schema change needed)
-          profile: Object.fromEntries(['company_name', 'job_title', 'location', 'team_size', 'monthly_volume', 'channels_used', 'current_tools', 'goals', 'budget', 'timeline', 'decision_maker', 'form_id', 'form_slug', 'form_title', 'form_answers', 'form_answer_labels', 'form_answer_labels_en', 'form_submitted_at', 'form_source', 'form_chat_started_at', 'form_chat_token_hash', 'whatsapp_opt_in', 'whatsapp_opt_in_at']
+          profile: Object.fromEntries(['company_name', 'job_title', 'location', 'team_size', 'monthly_volume', 'channels_used', 'current_tools', 'goals', 'budget', 'timeline', 'decision_maker', 'form_id', 'form_slug', 'form_title', 'form_answers', 'form_answer_labels', 'form_answer_labels_en', 'form_submitted_at', 'form_source', 'form_chat_started_at', 'form_chat_token_hash', 'whatsapp_opt_in', 'whatsapp_opt_in_at', 'customer_facts']
             .filter(k => conv[k]).map(k => [k, conv[k]])),
           ...(conv.ai_call_status ? { ai_call: { status: conv.ai_call_status, at: conv.ai_call_at || null, duration_sec: conv.ai_call_duration_sec || null, qualified: conv.ai_call_qualified ?? null, summary: conv.ai_call_summary || '', next_step: conv.ai_call_next_step || '', sentiment: conv.ai_call_sentiment || '', token: conv.ai_call_token || null, speech_review: conv.ai_call_speech_review || null } } : {}),
           ...(conv.appointment_at ? { appointment: { at: conv.appointment_at, end: conv.appointment_end || null, label: conv.appointment_label || null, link: conv.appointment_link || null, event_id: conv.appointment_event_id || null, html_link: conv.appointment_html_link || null } } : {})
@@ -524,7 +526,21 @@ class SupabaseService {
       const localId = row.local_id || row.metadata?.local_id || `conv_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
       this._convUuidCache.set(localId, row.id);
 
-      return {
+      const restoredMessages = (msgs || []).reverse().map(m => ({
+        id: m.local_id || m.raw_payload?.local_id || `msg_db_${m.id}`,
+        sender: m.sender,
+        content: m.content,
+        media_type: m.media_type || 'text',
+        media_url: m.media_url || null,
+        is_voice: !!m.is_voice,
+        voice_transcript: m.voice_transcript || null,
+        external_message_id: m.external_message_id || null,
+        reply_to_content: m.reply_to_content || null,
+        delivery_status: m.delivery_status || null,
+        created_at: m.created_at
+      }));
+
+      const restored = {
         id: localId,
         channel: row.channel,
         external_user_id: row.external_user_id,
@@ -566,20 +582,9 @@ class SupabaseService {
         last_follow_up_at: row.last_follow_up_at || null,
         created_at: row.created_at,
         restored_from_db: true,
-        messages: (msgs || []).reverse().map(m => ({
-          id: m.local_id || m.raw_payload?.local_id || `msg_db_${m.id}`,
-          sender: m.sender,
-          content: m.content,
-          media_type: m.media_type || 'text',
-          media_url: m.media_url || null,
-          is_voice: !!m.is_voice,
-          voice_transcript: m.voice_transcript || null,
-          external_message_id: m.external_message_id || null,
-          reply_to_content: m.reply_to_content || null,
-          delivery_status: m.delivery_status || null,
-          created_at: m.created_at
-        }))
+        messages: restoredMessages
       };
+      return customerMemoryService.enrichConversation(restored);
     } catch (err) {
       console.error('Supabase fetchConversationWithHistory error:', err.message);
       return null;

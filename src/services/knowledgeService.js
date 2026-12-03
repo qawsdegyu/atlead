@@ -28,6 +28,8 @@ class KnowledgeService {
     this.documents = null;
     this.remoteDocuments = null;
     this.remoteKnowledgeStatus = 'not_loaded';
+    this.remoteKnowledgeCheckedAt = 0;
+    this.remoteKnowledgeRefreshPromise = null;
     this.faq = null;
     this.loadKB();
   }
@@ -126,7 +128,11 @@ class KnowledgeService {
   async loadFromSupabase() {
     try {
       const supabase = require('./supabaseService').getClient();
-      if (!supabase) { this.remoteKnowledgeStatus = 'supabase_not_configured'; return false; }
+      if (!supabase) {
+        this.remoteKnowledgeStatus = 'supabase_not_configured';
+        this.remoteKnowledgeCheckedAt = Date.now();
+        return false;
+      }
       let { data, error } = await supabase
         .from('knowledge_docs')
         .select('id,title,doc_type,file_path,content,metadata,is_active,created_at')
@@ -165,12 +171,27 @@ class KnowledgeService {
         title: d.title, text: d.content, file_path: d.file_path || '', metadata: d.metadata || {}
       }));
       this.remoteKnowledgeStatus = this.remoteDocuments.length ? 'loaded' : 'empty';
+      this.remoteKnowledgeCheckedAt = Date.now();
       console.log(`[Knowledge] Runtime source: Supabase knowledge_docs (${this.remoteDocuments.length} documents).`);
       return this.remoteDocuments.length > 0;
     } catch (err) {
-      this.remoteKnowledgeStatus = 'error';
+      this.remoteKnowledgeCheckedAt = Date.now();
+      // Keep the last known good remote snapshot on transient DB errors. Never
+      // replace it with an older bundled copy once remote knowledge has loaded.
+      if (this.remoteKnowledgeStatus !== 'loaded' && this.remoteKnowledgeStatus !== 'empty') this.remoteKnowledgeStatus = 'error';
       console.error('[Knowledge] Supabase load failed:', err.message);
       return false;
+    }
+  }
+
+  async refreshIfStale(maxAgeMs = 15000) {
+    if (Date.now() - this.remoteKnowledgeCheckedAt < maxAgeMs) return this.remoteKnowledgeStatus === 'loaded' || this.remoteKnowledgeStatus === 'empty';
+    if (this.remoteKnowledgeRefreshPromise) return this.remoteKnowledgeRefreshPromise;
+    this.remoteKnowledgeRefreshPromise = this.loadFromSupabase();
+    try {
+      return await this.remoteKnowledgeRefreshPromise;
+    } finally {
+      this.remoteKnowledgeRefreshPromise = null;
     }
   }
 
@@ -348,6 +369,7 @@ atlead لا تبيع مجرد "شات بوتس" أو ردوداً آلية تق�
 - عاكس المشاعر (Mirroring): إذا اشتكى العميل من ضغط أو تشتت، اعكس وجعه بتعاطف حقيقي وأظهر له كيف يحل النظام المشكلة فوراً.
 - أسئلة الاستكشاف الذكية (Calibrated Questions): اسأل سؤالاً واحداً فقط بعد إجابتك، يركز على نقطة الألم العملية (مثلاً: "شو أكتر وقت باليوم بتلاحظوا فيه ضغط رسائل بيضيع عليكم مبيعات؟"، أو "حالياً لما العميل يسأل عن السعر وما يرجع، كيف بتتابعوا معه؟").
 - قاعدة النشاط المعروف: إذا كان نشاط العميل معروفاً بالفعل (مثل "تجارة أقمشة"، "مطعم"، "عيادة")، ممنوع منعاً باتاً سؤاله "شو نوع شغلك؟" بل أكّد معرفتك بنشاطه وتحدث بمصطلحات مجاله مباشرة.
+- سؤال عمر الشركة/تأسيسها: إذا سأل العميل هل atlead شركة جديدة أو عن سنة تأسيسها، أجب عن هذا السؤال نفسه ولا تستبدله بشرح استخدام الذكاء الاصطناعي أو بسؤال عن مشكلة العميل. لا تذكر عمراً أو سنة إلا إذا كانت موثقة صراحة في المرجع؛ إن لم تكن، قل إن سنة التأسيس غير متوفرة واعرض التحقق من الفريق.
 
 3. فن التعامل مع الاعتراضات الشائعة (Objection Handling Mastery):
 - اعتراض السعر ("بكم؟" / "غالي؟"):

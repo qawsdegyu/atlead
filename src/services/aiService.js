@@ -430,7 +430,9 @@ class AiService {
     const systemPrompt = knowledgeService.getSystemPrompt();
 
     // Prepare message history
-    const history = (conversation.messages || []).slice(-20).map(m => ({
+    // The reply engine refreshes this exact customer's complete transcript from
+    // Supabase before every turn; preserve all of it in chronological context.
+    const history = (conversation.messages || []).map(m => ({
       role: m.sender === 'customer' ? 'user' : 'model',
       text: `${m.sender === 'customer' ? 'العميل: ' : m.sender === 'agent' ? 'موظف المبيعات: ' : 'المساعد: '}${this.isVoiceFailed(m.content) ? '[رسالة صوتية ما انفهمت]' : m.content}`
     }));

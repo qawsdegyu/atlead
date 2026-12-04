@@ -233,7 +233,7 @@ test('speech review round-trips with the existing Supabase conversation metadata
     await supabase.saveConversation(conv);
     assert.deepEqual(savedRow.metadata.ai_call.speech_review, conv.ai_call_speech_review);
     supabase.getClient = () => ({ from: () => {
-      const query = { select: () => query, eq: () => query, order: () => query, limit: async () => ({ data: [] }), maybeSingle: async () => ({ data: savedRow }) };
+      const query = { select: () => query, eq: () => query, order: () => query, range: async () => ({ data: [], error: null }), maybeSingle: async () => ({ data: savedRow }) };
       return query;
     } });
     const restored = await supabase.fetchConversationWithHistory(conv.channel, conv.external_user_id);

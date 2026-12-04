@@ -1,6 +1,7 @@
 const { createClient } = require('@supabase/supabase-js');
 const storageService = require('./storageService');
 const customerMemoryService = require('./customerMemoryService');
+const MESSAGE_HISTORY_PAGE_SIZE = 500;
 
 /**
  * Accepts any form people paste and returns the project URL Supabase expects:
@@ -504,7 +505,7 @@ class SupabaseService {
    * (new server, redeploy, wiped disk), load their conversation + recent messages
    * from the database so the bot continues exactly where it stopped.
    */
-  async fetchConversationWithHistory(channel, externalUserId, messageLimit = 40) {
+  async fetchConversationWithHistory(channel, externalUserId, messageLimit = null) {
     const client = this.getClient();
     if (!client) return null;
     try {
@@ -516,17 +517,28 @@ class SupabaseService {
         .maybeSingle();
       if (error || !row) return null;
 
-      const { data: msgs } = await client
-        .from('messages')
-        .select('*')
-        .eq('conversation_id', row.id)
-        .order('created_at', { ascending: false })
-        .limit(messageLimit);
+      const msgs = [];
+      const maxMessages = Number.isFinite(Number(messageLimit)) && Number(messageLimit) > 0
+        ? Math.floor(Number(messageLimit))
+        : Infinity;
+      while (msgs.length < maxMessages) {
+        const pageSize = Math.min(MESSAGE_HISTORY_PAGE_SIZE, maxMessages - msgs.length);
+        const { data: page, error: messageError } = await client
+          .from('messages')
+          .select('*')
+          .eq('conversation_id', row.id)
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(msgs.length, msgs.length + pageSize - 1);
+        if (messageError) throw messageError;
+        msgs.push(...(page || []));
+        if (!page || page.length < pageSize) break;
+      }
 
       const localId = row.local_id || row.metadata?.local_id || `conv_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
       this._convUuidCache.set(localId, row.id);
 
-      const restoredMessages = (msgs || []).reverse().map(m => ({
+      const restoredMessages = msgs.map(m => ({
         id: m.local_id || m.raw_payload?.local_id || `msg_db_${m.id}`,
         sender: m.sender,
         content: m.content,
@@ -592,7 +604,7 @@ class SupabaseService {
   }
 
   // Find an existing channel conversation by the customer's normalized phone.
-  async fetchConversationByPhone(phone, messageLimit = 100) {
+  async fetchConversationByPhone(phone, messageLimit = null) {
     const client = this.getClient();
     if (!client || !phone) return null;
     try {
@@ -611,7 +623,7 @@ class SupabaseService {
 
   // Resolve a private form-chat token's local conversation ID against Supabase,
   // then restore the latest persisted messages and customer profile.
-  async fetchConversationByLocalId(localId, messageLimit = 100) {
+  async fetchConversationByLocalId(localId, messageLimit = null) {
     const client = this.getClient();
     if (!client || !localId) return null;
     try {

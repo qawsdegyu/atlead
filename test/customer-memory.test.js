@@ -139,13 +139,14 @@ test('Supabase memory round-trip stores structured profile facts and can rebuild
   const clone = value => JSON.parse(JSON.stringify(value));
 
   class Builder {
-    constructor(table) { this.table = table; this.filters = {}; this.action = null; this.payload = null; this.maxRows = Infinity; this.ordering = null; }
+    constructor(table) { this.table = table; this.filters = {}; this.action = null; this.payload = null; this.maxRows = Infinity; this.offset = 0; this.orderings = []; }
     upsert(payload) { this.action = 'upsert'; this.payload = payload; return this; }
     insert(payload) { this.action = 'insert'; this.payload = payload; return this; }
     select() { if (!this.action) this.action = 'select'; return this; }
     eq(key, value) { this.filters[key] = value; return this; }
-    order(column, options = {}) { this.ordering = { column, ascending: options.ascending !== false }; return this; }
+    order(column, options = {}) { this.orderings.push({ column, ascending: options.ascending !== false }); return this; }
     limit(value) { this.maxRows = value; return this; }
+    range(start, end) { this.offset = start; this.maxRows = end - start + 1; return this; }
     single() {
       const row = clone(this.payload);
       if (this.table === 'conversations') {
@@ -172,11 +173,14 @@ test('Supabase memory round-trip stores structured profile facts and can rebuild
           return Promise.resolve({ data: null, error: null }).then(resolve, reject);
         }
         let rows = this.filteredRows();
-        if (this.ordering) rows = rows.sort((a, b) => {
-          const delta = String(a[this.ordering.column] || '').localeCompare(String(b[this.ordering.column] || ''));
-          return this.ordering.ascending ? delta : -delta;
+        if (this.orderings.length) rows = rows.sort((a, b) => {
+          for (const ordering of this.orderings) {
+            const delta = String(a[ordering.column] || '').localeCompare(String(b[ordering.column] || ''));
+            if (delta) return ordering.ascending ? delta : -delta;
+          }
+          return 0;
         });
-        return Promise.resolve({ data: clone(rows.slice(0, this.maxRows)), error: null }).then(resolve, reject);
+        return Promise.resolve({ data: clone(rows.slice(this.offset, this.offset + this.maxRows)), error: null }).then(resolve, reject);
       } catch (error) { return Promise.reject(error).then(resolve, reject); }
     }
   }
@@ -210,10 +214,25 @@ test('Supabase memory round-trip stores structured profile facts and can rebuild
   assert.equal(savedRow.metadata.profile.form_answers.inquiries_monthly, '40');
   await supabase.saveMessagesBulk(conversation.messages, conversation, saved.id);
 
-  const restored = await supabase.fetchConversationWithHistory('whatsapp', '+962790000111', 40);
+  const restored = await supabase.fetchConversationWithHistory('whatsapp', '+962790000111');
   assert.equal(restored.customer_facts.business_type.value, 'تجارة أقمشة');
   assert.equal(restored.form_answers.challenge, 'تأخر الرد');
   assert.equal(restored.messages.length, 3);
+
+  const olderMessages = Array.from({ length: 505 }, (_, index) => ({
+    id: `uuid-history-${index}`,
+    conversation_id: saved.id,
+    local_id: `history-${index}`,
+    sender: index % 2 ? 'customer' : 'bot',
+    content: `historical message ${index}`,
+    created_at: new Date(Date.parse('2026-10-04T10:00:00.000Z') + index * 1000).toISOString()
+  }));
+  database.messages.push(...olderMessages);
+  const completeHistory = await supabase.fetchConversationWithHistory('whatsapp', '+962790000111');
+  assert.equal(completeHistory.messages.length, 508, 'default history retrieval traverses multiple database pages');
+  assert.equal(completeHistory.messages[0].id, 'm-customer-1');
+  assert.equal(completeHistory.messages.at(-1).id, 'history-504');
+  database.messages = database.messages.filter(message => !String(message.local_id || '').startsWith('history-'));
 
   // Simulate an older profile that has messages but no structured facts.
   savedRow.metadata.profile = {};

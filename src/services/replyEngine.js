@@ -167,6 +167,45 @@ class ReplyEngine {
     this.pending = new Map(); // convId -> { timer, typingTimer, adapter, running, rerun }
   }
 
+  mergePersistedHistory(localConversation, persistedConversation) {
+    const local = localConversation || {};
+    const persisted = persistedConversation || {};
+    const messages = new Map();
+    for (const message of persisted.messages || []) {
+      const key = message.external_message_id
+        ? `external:${message.external_message_id}`
+        : `local:${message.id || `${message.sender}:${message.created_at}:${message.content}`}`;
+      messages.set(key, message);
+    }
+    for (const message of local.messages || []) {
+      const key = message.external_message_id
+        ? `external:${message.external_message_id}`
+        : `local:${message.id || `${message.sender}:${message.created_at}:${message.content}`}`;
+      messages.set(key, { ...messages.get(key), ...message });
+    }
+    const mergedMessages = [...messages.values()].sort((a, b) => {
+      const aTime = Date.parse(a.created_at || '') || 0;
+      const bTime = Date.parse(b.created_at || '') || 0;
+      return aTime - bTime || String(a.id || '').localeCompare(String(b.id || ''));
+    });
+    const merged = {
+      ...persisted,
+      ...local,
+      id: local.id || persisted.id,
+      messages: mergedMessages,
+      form_answers: { ...(persisted.form_answers || {}), ...(local.form_answers || {}) },
+      form_answer_labels: { ...(persisted.form_answer_labels || {}), ...(local.form_answer_labels || {}) },
+      form_answer_labels_en: { ...(persisted.form_answer_labels_en || {}), ...(local.form_answer_labels_en || {}) },
+      customer_facts: customerMemoryService.mergeFacts(persisted.customer_facts, local.customer_facts)
+    };
+    const emptyValue = value => value == null || value === '' || (Array.isArray(value) && value.length === 0)
+      || (typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0);
+    for (const [key, value] of Object.entries(persisted)) {
+      if (emptyValue(merged[key]) && !emptyValue(value)) merged[key] = value;
+    }
+    return storageService.saveConversation(merged);
+  }
+
   /**
    * Record an incoming customer message and schedule the delayed bot reply.
    */
@@ -188,13 +227,23 @@ class ReplyEngine {
   }) {
     let conv = storageService.getConversationByChannelUser(channel, externalUserId);
 
-    // Customer memory: not in the local cache? Restore their history from the database.
-    if (!conv) {
-      const restored = await supabaseService.fetchConversationWithHistory(channel, externalUserId);
-      if (restored) {
-        conv = storageService.saveConversation({ ...restored, ...convExtra });
-        console.log(`[ReplyEngine] Restored ${channel}/${externalUserId} from database (${restored.messages.length} messages, bot ${restored.is_bot_active ? 'active' : 'OFF — human only'}).`);
-      }
+    // Refresh this exact channel/account history on every inbound turn, not just
+    // after a process restart. Merge rather than replace so unsynced local writes survive.
+    let restored = null;
+    try {
+      restored = await supabaseService.fetchConversationWithHistory(channel, externalUserId);
+    } catch (err) {
+      console.warn(`[ReplyEngine] Could not refresh ${channel}/${externalUserId} history:`, err.message);
+    }
+    // Another webhook may have saved a message while the database read was in flight.
+    // Re-read the cache now so merging the older DB snapshot cannot erase that message.
+    conv = storageService.getConversationByChannelUser(channel, externalUserId) || conv;
+    if (restored) {
+      const messageCount = restored.messages?.length || 0;
+      conv = conv
+        ? this.mergePersistedHistory(conv, restored)
+        : storageService.saveConversation({ ...restored, ...convExtra });
+      console.log(`[ReplyEngine] Refreshed ${channel}/${externalUserId} from database (${messageCount} persisted messages).`);
     }
 
     // A website lead form and a later WhatsApp/Instagram conversation are one customer.

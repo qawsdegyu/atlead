@@ -16,6 +16,20 @@ function normalizeArabic(text) {
     .trim();
 }
 
+function customerDeferralIntent(text) {
+  const t = normalizeArabic(text).replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+  if (!t || /[?؟]/.test(t)) return null;
+  // A direct request for our team to call is different from the customer saying
+  // they will return; leave those requests to normal scheduling/handoff logic.
+  if (/(?:تواصلوا? معي|اتصلوا? (?:فيي|بي|معي)|احكوا معي|دقوا علي|ذكروني|تابعوا معي|\bcall me\b|\bcontact me\b|\bfollow up with me\b|\bremind me\b)/i.test(t)) return null;
+  const future = /(?:الاسبوع\s+(?:القادم|الجاي|المقبل)|بعد\s+اسبوع|بعدين|لاحقا|وقت\s+ثاني|مش\s+هسا|next week|later|another time|not now)/i.test(t);
+  const willReturn = /(?:نتواصل(?:\s+معك|\s+معكم)?|نتصل(?:\s+فيك|\s+فيكم)?|نحكي\s+معك|بنتواصل|رح\s+(?:نتواصل|نتصل|نحكي|ارجع)|سوف\s+(?:نتواصل|نتصل|نحكي|ارجع)|اتواصل\s+معك|برجعلك|برجع\s+لك|نرجعلك|نرجع\s+نتواصل|we(?:'ll|\s+will)\s+(?:contact|reach\s+out|get\s+back|talk\s+to\s+you)|i(?:'ll|\s+will)\s+(?:contact|reach\s+out|get\s+back|talk\s+to\s+you))/i.test(t);
+  if (future && willReturn) return 'later';
+  if (/^(?:بعدين|لاحقا|مش\s+هسا|وقت\s+ثاني|later|not now)[.!\s]*$/i.test(t)) return 'later';
+  if (/(?:بفكر|بدي\s+افكر|خليني\s+افكر|بنفكر|بدنا\s+نفكر|ندرس\s+الموضوع|نراجع\s+الموضوع|اخذ\s+وقت|خذ\s+وقت|let\s+me\s+think|need\s+time\s+to\s+think|we(?:'ll|\s+will)\s+think|we\s+need\s+to\s+think)/i.test(t)) return 'thinking';
+  return null;
+}
+
 // Detects which AI service a key belongs to from its prefix.
 function detectKeyType(key) {
   const k = String(key || '').trim();
@@ -407,6 +421,26 @@ class AiService {
     }
     if (voiceFailed) incomingMessage = `${incomingMessage}
 (ملاحظة: العميل بعث كمان رسالة صوتية ما انفهمت — اطلب منه يعيدها إذا لزم)`;
+    const deferral = customerDeferralIntent(incomingMessage);
+    if (deferral) {
+      const lang = this.detectLanguage(incomingMessage);
+      return {
+        reply_text: lang === 'en'
+          ? (deferral === 'thinking' ? 'Of course, take your time to think it over. We’re here if you need any clarification.' : 'Of course, take your time. We’ll be here whenever you’re ready.')
+          : (deferral === 'thinking' ? 'أكيد، خذ وقتك بالتفكير. إحنا موجودين إذا احتجت أي توضيح.' : 'أكيد، خذوا راحتكم. إحنا موجودين وقت ما تكونوا جاهزين، ويعطيكم العافية.'),
+        identified_problem: null,
+        proposed_solution: null,
+        lead_stage: conversation.lead_stage || 'discovery',
+        classification: conversation.classification || 'Warm',
+        buying_probability: Number(conversation.interest_score) || 40,
+        handoff_triggered: false,
+        scheduling: false,
+        requested_time: null,
+        consultation_requested: false,
+        demo_requested: false,
+        source: 'contextual_deferral'
+      };
+    }
     const approvedFaq = this.approvedFaqResult(conversation, incomingMessage);
     if (approvedFaq) {
       approvedFaq.reply_text = customerMemoryService.removeAnsweredQuestions(approvedFaq.reply_text, conversation);
@@ -487,14 +521,16 @@ ${conversation.handoff_at ? `- مهم: العميل تحوّل لموظف الم
 قم بتحليل الرسالة، وتوليد الرد المناسب حسب قواعد atlead الدقيقة، وتحديد حالة العميل وتصنيفه، وما إذا وصل لمرحلة الديل/التحويل للبشري.
 إذا طلب العميل رابطاً أو مثالاً أو ملفاً أو تفاصيل عن مشروع سابق، ابحث في المرجع الرسمي عن الرابط/الملف المطابق وانسخه كما هو في الرد. لا تستبدل الرابط برد عام، ولا تذكر GitHub كمصدر؛ المصدر التشغيلي هو Supabase knowledge_docs.
 
+أولوية هذه الرسالة: افهم هل يريد العميل جواباً، توضيحاً، ترتيب تواصل، أم إنهاء/تأجيل الحديث. طابق أسلوبه وسياقه واستخدم ذاكرته؛ لا تفرض سؤالاً أو موعداً أو CTA. إذا قال إنه سيتواصل بنفسه لاحقاً، اكتفِ بقبول مهذب بلا سؤال أو تحويل أو طلب رقم/وقت. إذا طلب صراحة أن تتواصل atlead معه، تعامل مع ذلك كطلب متابعة ولا تعد بموعد غير مسجل.
+
 قواعد إلزامية لهذا الرد:
 1. اللغة: رد بنفس لغة آخر رسالة من العميل. إذا كتب إنجليزي → رد كامل بالإنجليزي (reply_text بالإنجليزي). إذا كتب عربي → رد بلهجة أردنية. لا تخلط اللغتين.
 2. الأعمال السابقة / Portfolio: إذا سأل عن أعمالكم أو مشاريع أو أمثلة أو رابط، اعرض 2-4 مشاريع من ملف البورتفوليو الأقرب لمجال العميل، لكل مشروع: الاسم + سطر عن شو انعمل + النتيجة إن وجدت + الرابط كما هو بالملف مع https:// (مثل https://agsco.shop). لا تخترع مشاريع أو روابط غير موجودة بالملف.
 3. الصور: إذا الرسالة فيها "[صورة من العميل: ...]" فهذا وصف لصورة بعتها العميل؛ تعامل مع محتواها مباشرة (مثلاً سكرين شوت مشكلة، منتج، عرض سعر) واسأله سؤال مفيد عنها.
 4. الفويس: الرسائل الصوتية بتوصلك مكتوبة (تفريغ للكلام)؛ رد عليها نصياً كأنها رسالة مكتوبة.
-5. ردك كخبير مبيعات بشري محترف: مختصر، دافئ ومقنع (2-4 جمل)، أجب عن سؤاله أولاً بتعاطف وفهم، ثم اسأل سؤالاً استكشافياً واحداً ذكياً يركز على تحدي المبيعات أو اعرض خطوة تالية بخيارين محددين (Alternative Close).
+5. ردك مختصر ودافئ وطبيعي (غالباً 1-3 جمل). أجب عن سؤاله أولاً، واسأل سؤالاً واحداً فقط إذا كان ضرورياً لفهم طلبه أو مساعدته؛ لا تختم دائماً بسؤال أو خيار موعد، واحترم الشكر والتأجيل والرفض كختام كامل.
 6. التنسيق: الرد بيوصل على واتساب/إنستغرام/ماسنجر — لا تستخدم Markdown (لا [نص](رابط) ولا ** ولا #). اكتب الرابط كامل لحاله مثل https://agsco.shop
-7. لا تخمّن أبداً: جاوب فقط من المرجع الرسمي وبيانات العميل. إذا المعلومة مش موجودة بالمرجع، قل بوضوح إنها بدها تأكيد من الفريق واعرض إنهم يتواصلوا معه — لا تخترع.
+7. لا تخمّن أبداً: جاوب فقط من المرجع الرسمي وبيانات العميل. إذا المعلومة مش موجودة بالمرجع، وضّح ذلك باختصار واعرض التحقق عند الحاجة، دون افتراض موافقة العميل على تحويل أو تواصل لاحق، ودون طلب رقم معروف.
 8. الأرقام: ممنوع تذكر أي رقم (سعر، تكلفة، نسبة، مدة تنفيذ، عدد عملاء، نتائج) إلا إذا كان مكتوب حرفياً بالمرجع. الأسعار تحديداً: لا سعر ولا رينج ولا "يبدأ من" — السعر بيتحدد بعد الاستشارة المجانية.
 9. سيكولوجية البيع: لا تتحدث كبوت ولا تكرر عبارات معلبة؛ ركز على قيمة الحل للعميل (زيادة مبيعات، رد فوري 24/7، منع ضياع الزبائن للمنافسين).
 10. إذا أجاب العميل عن عدة أسئلة في رسالة واحدة، تعامل مع كل جملة أو سطر كإجابة مستقلة: التقط كل الحقائق والطلبات واحفظها، أجب عن جميع أسئلته المباشرة، ولا تتجاهل بقية الرسالة بسبب كلمة تطابق FAQ، ولا تسأله مجدداً عن معلومة ذكرها. إذا كان جزء واحد فقط غير واضح، اعترف ببقية المعلومات واسأل سؤال توضيح واحداً فقط. حدّث customer_summary و customer_requests بكل ما استجد.
@@ -879,6 +915,29 @@ Your previous answer was in Arabic. The customer writes in English — return th
       };
     }
 
+    // An explicit request for a person to contact the customer is not an
+    // engineer-booking request and must not be blocked by voice qualification.
+    const requestsHumanContact = /(?:تواصلوا? معي|اتصلوا? (?:فيي|بي|معي)|كلموني|احكوا معي|بدي احكي مع (?:موظف|حدا)|شخص حقيقي|\bcontact me\b|\bcall me\b|\btalk to (?:a person|someone|sales)\b)/i.test(t);
+    const mentionsAppointment = /(?:موعد|استشار|اجتماع|مهندس|ديمو|demo|appointment|consultation|meeting|engineer)/i.test(t);
+    if (requestsHumanContact && !mentionsAppointment) {
+      const lang = this.detectLanguage(text);
+      return {
+        reply_text: lang === 'en'
+          ? 'Of course, I’ve noted your request and the timing you mentioned for the team to coordinate with you. There’s no need to send your phone number again.'
+          : 'أكيد، وصلتني رغبتك بالتواصل بالوقت اللي ذكرته. بسجل ملاحظتك للفريق ليتفق معك على التفاصيل، وما في داعي تبعت رقمك مرة ثانية.',
+        identified_problem: 'طلب صريح للتواصل البشري',
+        proposed_solution: null,
+        lead_stage: 'handed_off',
+        classification: 'Hot',
+        buying_probability: Math.max(Number(conversation.interest_score) || 0, 70),
+        handoff_triggered: true,
+        customer_requests: /(?:الاسبوع|بعد اسبوع|next week|later|بعدين)/i.test(t)
+          ? `طلب تواصل بشري في الوقت الذي حدده العميل: ${text.trim()}`
+          : 'طلب تواصل بشري صريح',
+        customer_phone: conversation.customer_phone || null
+      };
+    }
+
     // Check meeting / booking / deal triggers
     const wantsMeeting = /(احجز|أحجز|نحجز|حجز|موعد|استشار|اجتماع|مكالم|ديمو|demo|بدي ابدا|خلينا نبدا)/i.test(t);
     const agreementTriggers = [
@@ -995,21 +1054,21 @@ Your previous answer was in Arabic. The customer writes in English — return th
       return { ...base, reply_text: welcome, lead_stage: 'new', classification: 'Cold', buying_probability: 30 };
     }
 
-    // Otherwise: a discovery question / honest "not available" — rotate so nothing repeats.
-    const options = [
-      'تمام، خليني أفهمك أكتر: شو نوع شغلك، وكم استفسار تقريباً بيوصلكم بالأسبوع؟',
-      'فهمت عليك. شو أكتر جزء بيتعبك هسا: الرد على العملاء، المتابعة معهم، ولا تنظيم بياناتهم؟',
-      'هاي المعلومة مش متوفرة عندي بدقة حالياً حتى أجاوبك بشكل كامل، بس بقدر أخلي فريق atlead يتواصل معك ويعطيك كل التفاصيل. حابب أرتبلك هالشي؟',
-      'على أي قناة بيوصلكم أغلب العملاء: واتساب، إنستغرام، فيسبوك، ولا الموقع؟',
-      'إذا حابب، بنقدر نرتبلك جلسة استشارة مجانية 30 دقيقة أونلاين مع الفريق نفهم فيها احتياجك ونعطيك خطة وتكلفة دقيقة. شو رأيك؟'
-    ];
-    const isGreeting = /^(مرحبا|مرحب|هلا|اهلا|اهلين|السلام|سلام|مسا|صباح|hi|hello|hey|هاي)/.test(t);
-    const next = options.find(o => !alreadySent(o) && !(isGreeting && o.includes('مش متوفرة')));
-    if (next) return { ...base, reply_text: next };
+    // No provider/FAQ answer: acknowledge statements without manufacturing a
+    // sales question; for a real unknown question, be transparent without
+    // requesting a phone number or promising an unconfigured callback.
+    const lang = this.detectLanguage(text);
+    const directQuestion = /[?؟]/.test(text) || /(?:^|\s)(?:كم|شو|ايش|كيف|وين|متى|ليش|هل|what|how|where|when|why|which|price|cost)(?:\s|$)/i.test(t);
     return {
       ...base,
-      reply_text: 'خليني أحول سؤالك لفريق atlead عشان يجاوبك بدقة. ممكن تبعتلي رقمك وأفضل وقت للتواصل؟',
-      buying_probability: 50
+      reply_text: directQuestion
+        ? (lang === 'en'
+          ? 'I don’t have a confirmed answer to that specific question, and I don’t want to guess. If you’d like, I can check the approved information with the team.'
+          : 'ما عندي جواب مؤكّد عن هالنقطة حالياً، وما بدي أخمّن. إذا بتحب، بقدر أتأكد من الفريق.')
+        : (lang === 'en'
+          ? 'Thanks for explaining. I’ve taken that into account, and I’m here whenever you’d like to continue.'
+          : 'تمام، شكراً إنك وضّحتلي. أخذت كلامك بعين الاعتبار، وأنا موجود إذا حبيت تكمل.'),
+      buying_probability: Number(conversation.interest_score) || 40
     };
   }
 

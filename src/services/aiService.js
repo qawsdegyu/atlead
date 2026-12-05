@@ -30,6 +30,22 @@ function customerDeferralIntent(text) {
   return null;
 }
 
+function voiceQualificationRefusalIntent(conversation, text) {
+  const t = normalizeArabic(text);
+  const previousBot = [...(conversation?.messages || [])].reverse().find(m => m.sender === 'bot')?.content || '';
+  const botOfferedQualification = /(?:مكالم|رابط\s+(?:المكالم|التأهيل)|التأهيل\s+الصوتي|voice\s+call|qualification)/i.test(previousBot);
+  const pending = conversation?.ai_call_qualified !== true && (
+    ['offered', 'in_progress'].includes(conversation?.ai_call_status) ||
+    (conversation?.ai_call_status === 'completed' && conversation?.ai_call_qualified !== true) ||
+    botOfferedQualification
+  );
+  if (!pending || !t) return false;
+  const refusal = /(?:ما\s+(?:بدي|بدنا|اريد|ارغب)|مش\s+(?:بدي|حاب|حابب|راغب|مهتم)|مو\s+(?:حاب|حابب|راغب|مهتم)|لا\s+(?:اريد|ارغب|شكرا)|مش\s+مهتم|not\s+interested|(?:i\s+)?(?:do\s+not|don't|dont)\s+want|no\s+thanks|decline)/i.test(t);
+  const topic = /(?:مكالم|اتصال\s*(?:صوت|تأهيل)|تأهيل|تاهيل|voice\s+call|qualification)/i.test(t);
+  const briefDecline = /^(?:لا|لا\s+شكرا|شكرا|مش\s+مهتم|مش\s+حاب|no|no\s+thanks|not\s+interested)[\s!.,،؟?]*$/i.test(t);
+  return (refusal && topic) || (botOfferedQualification && briefDecline);
+}
+
 // Detects which AI service a key belongs to from its prefix.
 function detectKeyType(key) {
   const k = String(key || '').trim();
@@ -395,6 +411,35 @@ class AiService {
     throw lastErr;
   }
 
+  qualificationRefusalResult(conversation, text) {
+    const lang = this.detectLanguage(text);
+    const asksEngineerMeeting = /(?:موعد|اجتماع|استشار|مهندس|ديمو|appointment|meeting|consultation|engineer)/i.test(normalizeArabic(text));
+    return {
+      reply_text: lang === 'en'
+        ? (asksEngineerMeeting
+          ? "I understand and respect your decision. I can't arrange an engineer meeting without the qualification call, and I won't resend the link."
+          : "No problem, I respect your decision and won't resend the qualification link. We're here if you need anything later.")
+        : (asksEngineerMeeting
+          ? 'فاهم عليك وبحترم قرارك. ما بقدر أرتب موعد مع المهندس بدون التأهيل، وما رح أعيد إرسال الرابط.'
+          : 'ولا يهمك، بحترم قرارك وما رح أكرر إرسال رابط التأهيل. إحنا بالخدمة إذا احتجت أي شي لاحقاً.'),
+      identified_problem: conversation.identified_problem || null,
+      proposed_solution: conversation.proposed_solution || null,
+      lead_stage: conversation.lead_stage || 'discovery',
+      classification: conversation.classification || 'Warm',
+      buying_probability: Number(conversation.interest_score) || 0,
+      handoff_triggered: false,
+      scheduling: false,
+      offer_ai_call: false,
+      ai_call_offered: false,
+      requested_time: null,
+      consultation_requested: false,
+      demo_requested: false,
+      appointment: null,
+      book_start: null,
+      source: 'voice_qualification_declined'
+    };
+  }
+
   async generateReply(conversation, incomingMessage) {
     conversation = customerMemoryService.enrichConversation(conversation || {});
     // Warm workers can outlive the admin's save request, so periodically refresh
@@ -440,6 +485,9 @@ class AiService {
         demo_requested: false,
         source: 'contextual_deferral'
       };
+    }
+    if (voiceQualificationRefusalIntent(conversation, incomingMessage)) {
+      return this.qualificationRefusalResult(conversation, incomingMessage);
     }
     const approvedFaq = this.approvedFaqResult(conversation, incomingMessage);
     if (approvedFaq) {
@@ -872,6 +920,9 @@ Your previous answer was in Arabic. The customer writes in English — return th
     const calendarService = require('./calendarService');
     const callOn = !!(conversation.id && callService.isActive());
     const callQualified = conversation.ai_call_status === 'completed' && conversation.ai_call_qualified === true;
+
+    // Keep this safeguard in the fallback too: a refused qualification call is not booking intent.
+    if (voiceQualificationRefusalIntent(conversation, text)) return this.qualificationRefusalResult(conversation, text);
 
     // 0. If the bot asked for a preferred day/time and the customer provided a time:
     const lastBotMsg = [...(conversation.messages || [])].reverse().find(m => m.sender === 'bot')?.content || '';

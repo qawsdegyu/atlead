@@ -51,6 +51,34 @@ test('conversation restoration learns an answer to a clear prior question and a 
   assert.equal(facts.business_type.history.at(-1).value, 'تجارة أقمشة');
 });
 
+test('a short numeric answer to the lost-customers question is stored in the correct slot', () => {
+  const question = 'نعم، بنتابع العميل بعد أول تواصل حسب قواعد زمنية وشروط بتحددوها إنتو: متى وكم مرة. ولما يلزم تدخل بشري، بيتنبه فريقكم. كم عميل تقريباً بيضيع عليكم بسبب المتابعة؟';
+  const messages = [
+    { id: 'lost-leads-question', sender: 'bot', content: question, created_at: '2026-12-02T07:07:52.290Z' },
+    { id: 'lost-leads-answer', sender: 'customer', content: '١٠ تقريبا', created_at: '2026-12-02T07:08:38.502Z' }
+  ];
+  const facts = memory.factsFromMessages(messages);
+
+  assert.deepEqual(memory.questionSlots(question), ['lost_leads']);
+  assert.equal(facts.lost_leads.value, '١٠ تقريبا');
+  assert.equal(facts.lost_leads.confidence, 'answer_to_previous_question');
+  assert.equal(facts.lost_leads.message_id, 'lost-leads-answer');
+  assert.equal(facts.monthly_inquiries, undefined, 'a lost-customer count is not a monthly inquiry count');
+
+  const restored = memory.enrichConversation({
+    messages,
+    customer_facts: {
+      monthly_inquiries: {
+        value: '١٠ تقريبا', label: 'monthly_inquiries', source: 'customer_message',
+        confidence: 'answer_to_previous_question', observed_at: '2026-12-02T07:08:38.502Z', message_id: 'lost-leads-answer'
+      }
+    }
+  });
+  assert.equal(restored.customer_facts.monthly_inquiries, undefined, 'a stale misclassified fact is rebuilt from its source message');
+  assert.equal(restored.customer_facts.lost_leads.value, '١٠ تقريبا');
+  assert.match(memory.promptText(restored), /عدد العملاء الذين يضيعون بسبب المتابعة: ١٠ تقريبا/);
+});
+
 test('conflicting form, saved-profile, and message facts use the latest value and do not repeat its question', () => {
   const conversation = memory.enrichConversation({
     business_type: 'مكتب محاماة',

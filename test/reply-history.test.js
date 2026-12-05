@@ -121,6 +121,69 @@ test('refreshes the exact account transcript from Supabase before every answer a
   assert.deepEqual(sent, ['رد تجريبي 1', 'رد تجريبي 2']);
 });
 
+test('restored short numeric answer is linked to the previous lost-customer question before AI responds', async t => {
+  const originalFetch = supabaseService.fetchConversationWithHistory;
+  const originalRefresh = knowledgeService.refreshIfStale;
+  const originalStatus = knowledgeService.remoteKnowledgeStatus;
+  const originalDocuments = knowledgeService.remoteDocuments;
+  const originalFaq = knowledgeService.remoteFaq;
+  t.after(() => {
+    supabaseService.fetchConversationWithHistory = originalFetch;
+    knowledgeService.refreshIfStale = originalRefresh;
+    knowledgeService.remoteKnowledgeStatus = originalStatus;
+    knowledgeService.remoteDocuments = originalDocuments;
+    knowledgeService.remoteFaq = originalFaq;
+  });
+  knowledgeService.refreshIfStale = async () => true;
+  knowledgeService.remoteKnowledgeStatus = 'loaded';
+  knowledgeService.remoteDocuments = [{ title: 'test', text: 'Atlead support information.' }];
+  knowledgeService.remoteFaq = [];
+
+  const accountId = 'whatsapp-account-lost-leads';
+  const conversationId = 'lost-leads-history-conversation';
+  const question = 'نعم، بنتابع العميل بعد أول تواصل حسب قواعد زمنية وشروط بتحددوها إنتو: متى وكم مرة. ولما يلزم تدخل بشري، بيتنبه فريقكم. كم عميل تقريباً بيضيع عليكم بسبب المتابعة؟';
+  storage.saveConversation({
+    id: conversationId, channel: 'whatsapp', external_user_id: accountId,
+    customer_name: 'عميل اختبار', messages: []
+  });
+  let fetches = 0;
+  supabaseService.fetchConversationWithHistory = async (channel, externalUserId) => {
+    fetches++;
+    assert.equal(channel, 'whatsapp');
+    assert.equal(externalUserId, accountId);
+    return {
+      id: conversationId, channel, external_user_id: externalUserId,
+      customer_name: 'عميل اختبار', is_bot_active: true,
+      messages: [{ id: 'db-lost-leads-question', sender: 'bot', content: question, created_at: '2026-12-02T07:07:52.290Z' }]
+    };
+  };
+
+  let requestBody;
+  fake('post', /openrouter\.ai/, request => {
+    requestBody = request.body;
+    return { choices: [{ message: { content: JSON.stringify({
+      reply_text: 'وصلتني، تقريباً ١٠ عملاء عم يضيعوا بسبب المتابعة. هالعدد بالأسبوع ولا بالشهر؟',
+      buying_probability: 55
+    }) } }] };
+  });
+  const sent = [];
+  const adapter = { isReady: () => true, send: async (_conv, text) => { sent.push(text); return { ok: true }; } };
+  await replyEngine.ingest({
+    channel: 'whatsapp', externalUserId: accountId, customerName: 'عميل اختبار',
+    text: '١٠ تقريبا', externalMessageId: 'lost-leads-answer-1', adapter
+  });
+  await waitForIdle(conversationId);
+
+  const saved = storage.getConversationById(conversationId);
+  assert.equal(fetches, 1, 'the exact Supabase account transcript is fetched before responding');
+  assert.equal(saved.customer_facts.lost_leads.value, '١٠ تقريبا');
+  assert.equal(saved.customer_facts.monthly_inquiries, undefined);
+  assert.match(JSON.stringify(requestBody.messages), /كم عميل تقريباً بيضيع عليكم بسبب المتابعة/);
+  assert.match(JSON.stringify(requestBody.messages), /عدد العملاء الذين يضيعون بسبب المتابعة: ١٠ تقريبا/);
+  assert.match(JSON.stringify(requestBody.messages), /آخر سؤال واضح في سجل المحادثة/);
+  assert.deepEqual(sent, ['وصلتني، تقريباً ١٠ عملاء عم يضيعوا بسبب المتابعة. هالعدد بالأسبوع ولا بالشهر؟']);
+});
+
 test('does not lose a concurrent local inbound message when an older database read finishes later', async t => {
   const originalFetch = supabaseService.fetchConversationWithHistory;
   const originalRefresh = knowledgeService.refreshIfStale;

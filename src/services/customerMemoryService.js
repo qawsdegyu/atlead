@@ -2,6 +2,9 @@ const DIGITS_AR = '٠١٢٣٤٥٦٧٨٩';
 const DIGITS_FA = '۰۱۲۳۴۵۶۷۸۹';
 const MAX_FACT_VALUE = 800;
 const MAX_HISTORY = 3;
+const SLOT_LABELS = {
+  lost_leads: 'عدد العملاء الذين يضيعون بسبب المتابعة'
+};
 
 const FIELD_RULES = [
   { slot: 'customer_email', pattern: /email|e mail|ايميل|بريد.*الكتروني/iu },
@@ -21,14 +24,14 @@ const FIELD_RULES = [
   { slot: 'city', pattern: /city|location|مدينة|محافظه|موقع.*(?:الشركه|النشاط)/iu },
   { slot: 'company_name', pattern: /company name|brand name|business name|اسم.*(?:الشركه|المتجر|البراند|النشاط)/iu },
   { slot: 'budget', pattern: /budget|ميزانيه/iu },
-  { slot: 'lost_leads', pattern: /lost|missed|ضيّع|ضياع|بضيع|بتخسر|خساره.*عملاء/iu }
+  { slot: 'lost_leads', pattern: /lost|missed|ضيّع|ضياع|بضيع|بيضيع|بيخسر|بتخسر|بتفقد|خساره.*عملاء/iu }
 ];
 
 const QUESTION_RULES = [
   { slot: 'business_type', pattern: /(?:نوع|طبيعه|مجال|نشاط).{0,55}(?:شغل|عمل|نشاط|business)?|what\s+(?:kind|type)\s+of\s+(?:business|work)/iu },
-  { slot: 'monthly_inquiries', pattern: /(?:كم|قديش|عدد).{0,45}(?:استفسار|رساله|رسائل|lead|inquir|عميل)|how\s+many.{0,45}(?:lead|inquir|message|customer)/iu },
+  { slot: 'monthly_inquiries', pattern: /(?:كم|قديش|عدد).{0,45}(?:استفسار|رساله|رسائل|lead|inquir)|how\s+many.{0,45}(?:lead|inquir|message|customer)/iu },
   { slot: 'appointments_volume', pattern: /(?:كم|قديش|عدد).{0,40}(?:موعد|حجز)|how\s+many.{0,30}(?:appointment|booking)/iu },
-  { slot: 'lost_leads', pattern: /(?:كم|قديش|عدد).{0,45}(?:عميل|زبون|فرصه).{0,35}(?:ضاع|بضيع|بتخسر|بتفقد)|how\s+many.{0,45}lost/iu },
+  { slot: 'lost_leads', pattern: /(?:كم|قديش|عدد).{0,45}(?:عميل|زبون|فرصه).{0,35}(?:ضاع|ضاعت|ضايع|بضيع|بيضيع|بيضيعوا|بيخسر|بتخسر|بتفقد|خساره)|how\s+many.{0,45}lost/iu },
   { slot: 'challenge', pattern: /(?:تحدي|مشكل|عائق|صعوبه|يتعبك|بيتعبك|بواجهك|بواجهكم)|what.{0,35}(?:challenge|problem|difficult)/iu },
   { slot: 'current_tools', pattern: /(?:شو|ما|ايش).{0,35}(?:ادوات|منصات|برامج).{0,25}(?:تستخدم|بتستخدم|بتستعمل)|what\s+tools|which\s+tools/iu },
   { slot: 'channels_used', pattern: /(?:على|اي).{0,25}(?:قناه|منصه)|(?:واتساب|انستغرام|فيسبوك).{0,25}(?:بيوصلك|تستخدم)|which\s+channels?/iu },
@@ -212,6 +215,8 @@ function questionSlots(text) {
   const value = normalizeText(text);
   const slots = [];
   for (const rule of QUESTION_RULES) if (rule.pattern.test(value)) slots.push(rule.slot);
+  // A question about lost customers is more specific than a generic volume question.
+  if (slots.includes('lost_leads')) return ['lost_leads'];
   if (slots.includes('monthly_inquiries') && /(?:بالاسبوع|الاسبوع|اسبوعيا|اسبوعي|per week|weekly)/u.test(value)) {
     return [...new Set(slots.filter(slot => slot !== 'monthly_inquiries').concat('weekly_inquiries'))];
   }
@@ -233,7 +238,7 @@ function factsFromMessages(messages = []) {
     const meta = { source: 'customer_message', observedAt: message.created_at || null, messageId: message.id || null };
     accumulated = mergeFacts(accumulated, extractDirectFacts(text, meta));
     if (pendingSlot && clean(text) && !/^(?:نعم|اه|آه|تمام|اوك|اوكي|شكرا|يعطيك العافيه|yes|ok|sure)[.!\s]*$/iu.test(clean(text))) {
-      const answer = makeFact(text, { ...meta, label: pendingSlot, confidence: 'answer_to_previous_question' });
+      const answer = makeFact(text, { ...meta, label: SLOT_LABELS[pendingSlot] || pendingSlot, confidence: 'answer_to_previous_question' });
       if (answer) accumulated = mergeFacts(accumulated, { [pendingSlot]: answer });
     }
     pendingSlot = null;
@@ -264,7 +269,21 @@ function enrichConversation(conversation = {}) {
     const fact = makeFact(value, { label, source: 'saved_profile', confidence: 'saved_field' });
     if (fact) legacy[slot] = fact;
   }
-  const customerFacts = mergeFacts(legacy, historyFacts, formFacts, conv.customer_facts);
+  // Rebuild facts from the transcript on every refresh. If an older parser stored
+  // an answer under the wrong slot, discard that stale slot for the same message ID.
+  const rebuiltSlotsByMessage = new Map();
+  for (const [slot, fact] of Object.entries(historyFacts)) {
+    if (!fact?.message_id) continue;
+    const messageId = String(fact.message_id);
+    const slots = rebuiltSlotsByMessage.get(messageId) || new Set();
+    slots.add(slot);
+    rebuiltSlotsByMessage.set(messageId, slots);
+  }
+  const savedFacts = Object.fromEntries(Object.entries(conv.customer_facts || {}).filter(([slot, fact]) => {
+    const rebuiltSlots = fact?.message_id ? rebuiltSlotsByMessage.get(String(fact.message_id)) : null;
+    return !rebuiltSlots || rebuiltSlots.has(slot);
+  }));
+  const customerFacts = mergeFacts(legacy, historyFacts, formFacts, savedFacts);
   const out = { ...conv, customer_facts: customerFacts };
   if (customerFacts.business_type?.value && (!out.business_type || customerFacts.business_type.source === 'customer_message')) out.business_type = customerFacts.business_type.value;
   if (!out.customer_phone && customerFacts.customer_phone?.value) out.customer_phone = customerFacts.customer_phone.value;

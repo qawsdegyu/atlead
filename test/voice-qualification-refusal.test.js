@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const storage = require('../src/services/storageService');
 const ai = require('../src/services/aiService');
 const callService = require('../src/services/callService');
+const crmService = require('../src/services/crmService');
 
 function configureOfflineAi() {
   reset();
@@ -66,6 +67,19 @@ test('plain refusal of the previously offered voice qualification is acknowledge
   assertNoResendOrAppointment(result, conversation.id);
   assert.doesNotMatch(result.reply_text, /رابط المكالمة|أكمل مكالمة التأهيل/i, 'the response should not pressure the customer to take the call');
   assert.equal(calls.length, 0, 'a clear refusal should be handled without calling an AI provider');
+});
+
+test('refusal is not handed off because of a stale high buying score from an earlier turn', async () => {
+  const text = 'لا شكراً، ما بدي أكمل مكالمة التأهيل الصوتية.';
+  let { conversation } = await conversationAfterQualificationLink('voice-refusal-stale-score', text);
+  conversation = storage.saveConversation({ ...conversation, interest_score: 99, lead_stage: 'deal_closing' });
+
+  const result = await ai.generateReply(conversation, text);
+
+  assert.equal(result.source, 'voice_qualification_declined');
+  assert.equal(result.buying_probability, 99, 'the fixture preserves the earlier score to exercise the handoff guard');
+  assert.equal(crmService.shouldHandoff(result), false, 'a refusal is not authorization for a sales handoff');
+  assert.equal(calls.length, 0);
 });
 
 test('refusal followed by a direct engineer-meeting request does not resend the link, show times, or bypass qualification', async () => {

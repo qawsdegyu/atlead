@@ -53,6 +53,8 @@ function getTeam() {
 
 class CrmService {
   shouldHandoff(aiResult) {
+    // A customer's refusal is not consent to sales follow-up, even if an older turn had a high score.
+    if (aiResult?.source === 'voice_qualification_declined') return false;
     // Qualification call comes first: never hand off to sales while AI call is being offered
     if (aiResult?.offer_ai_call || aiResult?.ai_call_offered) return false;
     // While the bot is agreeing a meeting time with the customer, it stays with them.

@@ -56,6 +56,8 @@
   .typebox input { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--ink); background: #141012; border: 1px solid var(--line); border-radius: 22px; padding: 11px 16px; outline: none; }
   .typebox input:focus { border-color: var(--orange); }
   .typebox .btn { border-radius: 22px; padding: 0 18px; background: var(--grad); color: #160a03; font-weight: 700; }
+  .ptt { min-width: 210px; height: 42px; border-radius: 999px; background: #1e1819; border: 1px solid rgba(255, 106, 66, .55); color: var(--ink); font-size: 13.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; transition: background .15s, border-color .15s; }
+  .ptt.live { background: rgba(255, 106, 66, .16); border-color: var(--orange); color: #ffd4c2; }
   body.speaking.browser .orb { animation: talk .9s ease-in-out infinite; }
   body.thinking .orb { animation: breathe 1.4s ease-in-out infinite; filter: saturate(.8); }
   @keyframes talk { 0%, 100% { transform: scale(1); } 30% { transform: scale(1.12); } 60% { transform: scale(1.04); } }
@@ -100,6 +102,11 @@
       </div>
     </div>
 
+    <div class="controls hidden" id="ptt-wrap">
+      <button type="button" class="btn ptt" id="btn-ptt">
+        <span id="ptt-label">اضغط لإرسال ردك الصوتي</span>
+      </button>
+    </div>
     <form class="typebox hidden" id="typebox" autocomplete="off"><input id="typed" dir="auto" maxlength="600"><button class="btn" type="submit" id="typed-send">إرسال</button></form>
     <p class="note" id="note">تحتاج إذن الميكروفون. المكالمة مسجّلة نصياً لخدمتك بشكل أفضل.</p>
   </main>
@@ -117,14 +124,16 @@
     mute: 'Mute', unmute: 'Unmute', end: 'End', note: 'Audio is processed live for the call. atlead stores the transcript and estimated speech metrics when available, not a raw recording. Recognition confidence is not a definitive pronunciation score.',
     endedT: 'Thank you!', endedS: 'We have everything we need. You will get a summary in the chat.',
     errors: { not_found: 'This call link is not valid.', expired: 'This call link has expired. Ask us in the chat for a new one.', completed: 'This call has already taken place. Thank you!', disabled: 'Calls are not available right now. Please write to us in the chat.', mic: 'Microphone access was blocked. Allow it in your browser settings and try again.', too_many: 'This link has been used too many times. Ask us in the chat for a new one.', failed: 'The call could not start. Please try again.' },
-    retry: 'Try again', dir: 'ltr', thinking: 'One moment…', typeHint: 'Type your answer', send: 'Send', noVoice: 'Voice is not supported in this browser. You can type your answers.', micTyping: 'The microphone is off. You can type your answers below.'
+    retry: 'Try again', dir: 'ltr', thinking: 'One moment…', typeHint: 'Or type here…', send: 'Send', noVoice: 'Microphone not supported — type your answers below.', micTyping: 'Microphone blocked — type your answers below.',
+    pttListen: 'Tap to finish speaking', pttRec: 'Recording… tap when done speaking', pttReady: 'Tap to speak again'
   } : {
     title: 'مكالمة قصيرة مع مساعد atlead', sub: 'نتعرّف على شغلك واحتياجك بصوتك، وإذا كل شي مناسب نحجزلك اجتماع مع المهندس.',
-    start: 'ابدأ المكالمة', connecting: 'جاري الاتصال…', speaking: '<b>المساعد</b> يتحدث', listening: 'أنا أسمعك…', muted: 'الميكروفون مكتوم',
+    start: 'ابدأ المكالمة', connecting: 'جاري الاتصال…', speaking: '<b>المساعد</b> يتحدث', listening: 'أنا أسمعك الآن… تفضل بالكلام', muted: 'الميكروفون مكتوم',
     mute: 'كتم', unmute: 'إلغاء الكتم', end: 'إنهاء', note: 'يُعالج الصوت لإجراء المكالمة. يحفظ atlead النص ومؤشرات تقديرية عند توفرها، لا تسجيلاً صوتياً خاماً. ثقة التفريغ ليست حكماً مؤكداً على النطق.',
     endedT: 'شكراً لك!', endedS: 'وصلتنا كل التفاصيل، ورح يوصلك ملخص بالمحادثة.',
     errors: { not_found: 'رابط المكالمة غير صالح.', expired: 'انتهت صلاحية رابط المكالمة. اطلب رابطاً جديداً بالمحادثة.', completed: 'تمت هذه المكالمة سابقاً. شكراً لك!', disabled: 'المكالمات غير متاحة حالياً. اكتب لنا بالمحادثة.', mic: 'تم منع الميكروفون. اسمح به من إعدادات المتصفح وحاول مرة أخرى.', too_many: 'تم استخدام هذا الرابط عدة مرات. اطلب رابطاً جديداً بالمحادثة.', failed: 'تعذّر بدء المكالمة. حاول مرة أخرى.' },
-    retry: 'حاول مرة أخرى', dir: 'rtl', thinking: 'لحظة…', typeHint: 'اكتب جوابك', send: 'إرسال', noVoice: 'المتصفح لا يدعم الصوت. يمكنك كتابة إجاباتك.', micTyping: 'الميكروفون مقفل، فيك تكتب إجاباتك تحت.'
+    retry: 'حاول مرة أخرى', dir: 'rtl', thinking: 'لحظة…', typeHint: 'أو اكتب جوابك هنا إذا رغبت', send: 'إرسال', noVoice: 'المتصفح لا يدعم الصوت. يمكنك كتابة إجاباتك.', micTyping: 'الميكروفون مقفل، فيك تكتب إجاباتك تحت.',
+    pttListen: 'أنا أسمعك… (اضغط لإرسال الكلام فوراً)', pttRec: 'جاري السماع… اضغط هنا إذا خلصت كلام', pttReady: 'اضغط للتحدث بالصوت'
   };
   let T = PACK(false);
   const $ = (id) => document.getElementById(id);
@@ -250,31 +259,55 @@
     setInterval(flush, 4000);
   }
 
-  // ---------- Browser voice (no OpenAI): the phone listens and speaks; the server runs the conversation ----------
-  let browserMode = false, rec = null, busy = false, speechLang = 'ar-JO', emptyListens = 0, typing = false;
+  // ---------- Browser voice (two-way): Web Speech API + Universal WAV Mic Fallback ----------
+  let browserMode = false, rec = null, busy = false, speechLang = 'ar-JO', emptyListens = 0, srErrors = 0;
+  let micBlocked = false, useWavFallback = false, wavFinishFn = null, wavCancelFn = null, activePttSend = null;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
   function unlockSpeech() {
-    // iOS only lets a page speak after a tap: speak an empty line inside the click.
-    try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx && (!ctx || ctx.state === 'suspended')) {
+        const tmp = new AudioCtx(); tmp.resume().catch(() => {}); setTimeout(() => tmp.close().catch(() => {}), 200);
+      }
+      if (window.speechSynthesis) {
+        speechSynthesis.resume();
+        const u = new SpeechSynthesisUtterance(' ');
+        u.volume = 0;
+        window.__activeUtterance = u;
+        speechSynthesis.speak(u);
+      }
+    } catch (e) {}
   }
 
-  // The most natural voice the phone has for this language (neural/online voices first).
-  function pickVoice(lang) {
-    const voices = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+  function loadVoicesReady() {
+    return new Promise((resolve) => {
+      if (!window.speechSynthesis) return resolve([]);
+      const cur = speechSynthesis.getVoices();
+      if (cur && cur.length) return resolve(cur);
+      let done = false;
+      const fin = () => { if (!done) { done = true; resolve(speechSynthesis.getVoices() || []); } };
+      speechSynthesis.addEventListener('voiceschanged', fin, { once: true });
+      setTimeout(fin, 400);
+    });
+  }
+
+  // The most natural voice the phone/PC has for this language (neural/online voices first).
+  function pickVoice(lang, voicesList) {
+    const voices = voicesList || (window.speechSynthesis && speechSynthesis.getVoices()) || [];
     const base = lang.slice(0, 2).toLowerCase();
     const arabicVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith('ar'));
     const score = (v) => (/natural|neural|online|premium|enhanced/i.test(v.name) ? 6 : 0)
-      + (/google|microsoft|siri|maged|tarik|leila|salma|zeina|naayf/i.test(v.name) ? 3 : 0)
+      + (/google|microsoft|siri|maged|tarik|leila|salma|zariyah|hamed|zeina|naayf|shakir/i.test(v.name) ? 3 : 0)
       + (v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase() ? 2 : 0)
-      + (/male|hamed|taim|shakir/i.test(v.name) ? 1 : 0);
+      + (/male|hamed|taim|shakir|tarik/i.test(v.name) ? 1 : 0);
     if (base === 'ar' && arabicVoices.length) {
       return arabicVoices.sort((a, b) => score(b) - score(a))[0];
     }
     const same = voices.filter(v => v.lang && v.lang.toLowerCase().replace('_', '-').startsWith(base));
     return same.sort((a, b) => score(b) - score(a))[0] || null;
   }
-  if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => {}; // loads the voice list early
+  if (window.speechSynthesis) speechSynthesis.getVoices();
 
   let currentAudio = null;
   function stopSpeaking() {
@@ -285,6 +318,7 @@
     if (window.speechSynthesis) {
       try { speechSynthesis.cancel(); } catch (e) {}
     }
+    window.__activeUtterance = null;
   }
 
   async function speak(text) {
@@ -299,7 +333,7 @@
       .replace(/\bInstagram\b/gi, 'إنستغرام')
       .replace(/\bFacebook\b/gi, 'فيسبوك');
 
-    // 1. Try server-side studio TTS first (crystal clear human Arabic)
+    // 1. Try server-side studio TTS first (available when OpenAI key is set)
     try {
       const res = await fetch(`/api/call/${token}/tts`, {
         method: 'POST',
@@ -317,34 +351,54 @@
           const finish = () => { if (!done) { done = true; URL.revokeObjectURL(url); currentAudio = null; resolve(); } };
           a.onended = finish;
           a.onerror = finish;
-          setTimeout(finish, 20000);
+          setTimeout(finish, 25000);
           a.play().catch(finish);
         });
       }
-    } catch (e) {
-      // Fall through to browser speech synthesis
-    }
+    } catch (e) {}
 
-    // 2. Browser speech synthesis fallback
-    return new Promise((resolve) => {
-      if (!window.speechSynthesis) return resolve();
+    // 2. Browser SpeechSynthesis with Chromium cancel-race & voice-lang guards
+    if (!window.speechSynthesis) return;
+    const voices = await loadVoicesReady();
+    if (speechSynthesis.speaking || speechSynthesis.pending) {
       stopSpeaking();
+      await new Promise(r => setTimeout(r, 70));
+    }
+    return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(clean);
-      u.lang = speechLang;
-      const v = pickVoice(speechLang);
-      if (v) u.voice = v;
+      window.__activeUtterance = u;
+      const v = pickVoice(speechLang, voices);
+      if (v) {
+        u.voice = v;
+        u.lang = v.lang; // Crucial: Windows/Android drops ar-JO if installed voice is ar-SA/ar-EG
+      } else {
+        u.lang = speechLang.startsWith('ar') ? 'ar-SA' : speechLang;
+      }
       u.rate = 1.0;
       let done = false, started = false;
-      const finish = () => { if (!done) { done = true; clearTimeout(guard); clearInterval(poll); resolve(); } };
-      // Some phones never fire onend: watch the speaker and stop waiting as soon as it is quiet.
-      const guard = setTimeout(finish, 1500 + clean.length * 75);
+      const finish = () => {
+        if (!done) {
+          done = true;
+          clearTimeout(guard);
+          clearInterval(poll);
+          window.__activeUtterance = null;
+          resolve();
+        }
+      };
+      const guard = setTimeout(finish, 3000 + clean.length * 95);
       const poll = setInterval(() => {
         if (speechSynthesis.speaking) started = true;
         else if (started) finish();
       }, 150);
       u.onstart = () => { started = true; };
-      u.onend = finish; u.onerror = finish;
-      speechSynthesis.speak(u);
+      u.onend = finish;
+      u.onerror = finish;
+      try {
+        speechSynthesis.resume();
+        speechSynthesis.speak(u);
+      } catch (e) {
+        finish();
+      }
     });
   }
 
@@ -355,17 +409,166 @@
     c.classList.toggle('hidden', !text);
   }
 
-  function useTyping(reason) {
-    typing = true;
+  // Always show optional typing box WITHOUT shutting off voice listening unless mic is blocked
+  function showTypebox(hintText) {
     $('typebox').classList.remove('hidden');
     $('typed').placeholder = T.typeHint;
     $('typed-send').textContent = T.send;
-    if (reason) setState(reason);
+    if (hintText && micBlocked) setState(hintText);
+  }
+
+  function setPtt(visible, live = false, label = '') {
+    const wrap = $('ptt-wrap');
+    const btn = $('btn-ptt');
+    if (!wrap || !btn) return;
+    wrap.classList.toggle('hidden', !visible);
+    btn.classList.toggle('live', !!live);
+    if (label) $('ptt-label').textContent = label;
+  }
+
+  function encodePcmWav(chunks, sampleRate) {
+    let total = 0;
+    for (const c of chunks) total += c.length;
+    const pcm = new Int16Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      for (let i = 0; i < c.length; i++) {
+        const s = Math.max(-1, Math.min(1, c[i]));
+        pcm[offset++] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+      }
+    }
+    const downRatio = sampleRate > 16000 ? Math.max(1, Math.round(sampleRate / 16000)) : 1;
+    const targetRate = Math.round(sampleRate / downRatio);
+    const len = Math.floor(pcm.length / downRatio);
+    const out = new DataView(new ArrayBuffer(44 + len * 2));
+    const ws = (off, str) => { for (let i = 0; i < str.length; i++) out.setUint8(off + i, str.charCodeAt(i)); };
+    ws(0, 'RIFF'); out.setUint32(4, 36 + len * 2, true); ws(8, 'WAVE'); ws(12, 'fmt ');
+    out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+    out.setUint32(24, targetRate, true); out.setUint32(28, targetRate * 2, true);
+    out.setUint16(32, 2, true); out.setUint16(34, 16, true); ws(36, 'data');
+    out.setUint32(40, len * 2, true);
+    for (let i = 0; i < len; i++) out.setInt16(44 + i * 2, pcm[i * downRatio], true);
+    return new Blob([out.buffer], { type: 'audio/wav' });
+  }
+
+  async function blobToBase64(blob) {
+    const ab = await blob.arrayBuffer();
+    const bytes = new Uint8Array(ab);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+    }
+    return btoa(bin);
+  }
+
+  async function listenWav() {
+    if (ended || busy || !browserMode || micBlocked) return;
+    if (muted) { mode('listening browser'); setState(T.muted); setPtt(false); return; }
+    let stream = null, audioCtx = null, proc = null, src = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (err) {
+      micBlocked = true;
+      setPtt(false);
+      return showTypebox(T.micTyping);
+    }
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AudioCtx();
+    src = audioCtx.createMediaStreamSource(stream);
+    proc = audioCtx.createScriptProcessor(4096, 1, 1);
+    const chunks = [];
+    let spokeAt = null, lastVoiceAt = null, silenceTimer = null, maxTimer = null, finished = false;
+    const sampleRate = audioCtx.sampleRate || 44100;
+    const captureStartedAt = Date.now();
+
+    const cleanupWav = () => {
+      clearInterval(silenceTimer);
+      clearTimeout(maxTimer);
+      wavFinishFn = null;
+      wavCancelFn = null;
+      activePttSend = null;
+      $('orb').style.setProperty('--level', '1');
+      try { proc && proc.disconnect(); } catch (e) {}
+      try { src && src.disconnect(); } catch (e) {}
+      try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      try { audioCtx && audioCtx.close(); } catch (e) {}
+    };
+
+    const submitAudio = async (force = false) => {
+      if (finished) return;
+      finished = true;
+      cleanupWav();
+      setPtt(false);
+      if (ended || muted || (!spokeAt && !force)) {
+        if (!ended && !muted && !busy) setTimeout(listen, 180);
+        return;
+      }
+      busy = true;
+      mode('thinking browser'); setState(T.thinking);
+      try {
+        const wavBlob = encodePcmWav(chunks, sampleRate);
+        const b64 = await blobToBase64(wavBlob);
+        const durMs = Math.max(300, Math.round((lastVoiceAt || Date.now()) - (spokeAt || captureStartedAt)));
+        const r = await api('/voice', {
+          audio_base64: b64,
+          mime_type: 'audio/wav',
+          speech_review: { speech_duration_ms: durMs, asr_confidence: null, confidence_samples: 0 }
+        });
+        if (ended) return;
+        if (r && r.transcript) showCaption(r.transcript, true);
+        if (r && r.say) {
+          mode('speaking browser'); setState(T.speaking); showCaption(r.say);
+          await speak(r.say);
+        }
+        busy = false;
+        if (r && r.end) return hangup('assistant');
+      } catch (e) {
+        busy = false;
+        showTypebox(T.typeHint);
+      }
+      setTimeout(listen, 180);
+    };
+
+    wavFinishFn = () => submitAudio(true);
+    wavCancelFn = () => { if (!finished) { finished = true; cleanupWav(); setPtt(false); } };
+    activePttSend = wavFinishFn;
+
+    proc.onaudioprocess = (ev) => {
+      if (finished || ended || muted) return;
+      const input = ev.inputBuffer.getChannelData(0);
+      chunks.push(new Float32Array(input));
+      let sum = 0;
+      for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+      const rms = Math.sqrt(sum / input.length);
+      $('orb').style.setProperty('--level', (1 + Math.min(rms * 3.5, 0.32)).toFixed(3));
+      if (rms > 0.018) {
+        const now = Date.now();
+        if (!spokeAt) spokeAt = now;
+        lastVoiceAt = now;
+        setPtt(true, true, T.pttRec);
+      }
+    };
+    src.connect(proc);
+    proc.connect(audioCtx.destination);
+
+    mode('listening browser'); setState(T.listening);
+    setPtt(true, true, T.pttListen);
+    showTypebox();
+
+    silenceTimer = setInterval(() => {
+      if (finished) return;
+      if (spokeAt && lastVoiceAt && Date.now() - lastVoiceAt > 1250 && Date.now() - spokeAt > 600) {
+        submitAudio(false);
+      }
+    }, 200);
+    maxTimer = setTimeout(() => submitAudio(!!spokeAt), 14000);
   }
 
   async function startBrowser(s) {
     browserMode = true;
     speechLang = s.speech_lang || (en ? 'en-US' : 'ar-JO');
+    useWavFallback = !SR;
     document.body.classList.add('browser');
     $('start-controls').classList.add('hidden');
     $('live-controls').classList.remove('hidden');
@@ -375,7 +578,7 @@
       $('timer').textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
       if (sec >= maxMin * 60) hangup('time_limit');
     }, 1000);
-    if (!SR) useTyping(T.noVoice);
+    showTypebox();
     next('');
   }
 
@@ -383,6 +586,8 @@
     if (ended) return;
     busy = true;
     try { rec && rec.abort(); } catch (e) {}
+    if (wavCancelFn) wavCancelFn();
+    setPtt(false);
     mode('thinking browser'); setState(T.thinking);
     let r;
     try {
@@ -393,7 +598,7 @@
       busy = false;
       if (r && ['expired', 'completed', 'not_found'].includes(r.error)) return fail(r.error);
       setState(T.errors.failed);
-      return typing ? null : setTimeout(listen, 1500);
+      return micBlocked ? null : setTimeout(listen, 1500);
     }
     if (r.say) {
       mode('speaking browser'); setState(T.speaking); showCaption(r.say);
@@ -401,13 +606,16 @@
     }
     busy = false;
     if (r.end) return hangup('assistant');
-    if (typing) { mode('listening browser'); setState(T.typeHint); $('typed').focus(); return; }
-    listen();
+    if (micBlocked) { mode('listening browser'); showTypebox(T.micTyping); $('typed').focus(); return; }
+    // Brief echo delay so laptop/phone speaker tail doesn't falsely trigger mic speech detection
+    setTimeout(listen, 180);
   }
 
   function listen() {
-    if (ended || busy || !browserMode || typing) return;
-    if (muted) { mode('listening browser'); setState(T.muted); return; }
+    if (ended || busy || !browserMode || micBlocked) return;
+    if (muted) { mode('listening browser'); setState(T.muted); setPtt(false); return; }
+    if (useWavFallback || !SR) return listenWav();
+
     let finalText = '', latest = '', sent = false, quiet = null;
     let speechStartedAt = null, speechActiveMs = 0, confidenceTotal = 0, confidenceSamples = 0;
     try {
@@ -416,13 +624,17 @@
       rec.interimResults = true;
       rec.continuous = false;
       rec.maxAlternatives = 1;
-    } catch (e) { return useTyping(T.noVoice); }
-    // Send as soon as the customer pauses (~0.9 s), like a person would answer,
-    // instead of waiting for the phone to decide the sentence is over.
+    } catch (e) {
+      useWavFallback = true;
+      return listenWav();
+    }
+
     const sendNow = () => {
       const t = latest.trim();
       if (sent || !t || ended || busy) return;
-      sent = true; emptyListens = 0;
+      sent = true; emptyListens = 0; srErrors = 0;
+      activePttSend = null;
+      setPtt(false);
       try { rec && rec.abort(); } catch (e) {}
       const activeMs = Math.round(speechActiveMs + (speechStartedAt === null ? 0 : performance.now() - speechStartedAt));
       const speechReview = finalText.trim() && (activeMs >= 300 || confidenceSamples > 0) ? {
@@ -432,13 +644,15 @@
       } : null;
       next(t, speechReview);
     };
-    rec.onspeechstart = () => { if (speechStartedAt === null) speechStartedAt = performance.now(); };
+    activePttSend = () => { if (latest.trim()) sendNow(); else { try { rec && rec.abort(); } catch (e) {} useWavFallback = true; listenWav(); } };
+
+    rec.onspeechstart = () => { if (speechStartedAt === null) speechStartedAt = performance.now(); setPtt(true, true, T.pttRec); };
     rec.onspeechend = () => {
       if (speechStartedAt !== null) { speechActiveMs += Math.max(0, performance.now() - speechStartedAt); speechStartedAt = null; }
     };
     rec.onresult = (e) => {
-      // Barge-in: if the customer speaks while assistant is talking, mute assistant immediately
       stopSpeaking();
+      srErrors = 0;
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const alternative = e.results[i][0];
@@ -451,29 +665,43 @@
       latest = (finalText + ' ' + interim).trim();
       showCaption(latest, true);
       clearTimeout(quiet);
-      quiet = setTimeout(sendNow, 800);
+      quiet = setTimeout(sendNow, 900);
     };
     rec.onerror = (e) => {
-      // Some phones (iPhone) don't know Jordanian Arabic: fall back to general Arabic, then Saudi.
       if (e.error === 'language-not-supported') {
-        const next = { 'ar-JO': 'ar', 'ar': 'ar-SA' }[speechLang];
-        if (next) { speechLang = next; emptyListens = 0; return; } // onend restarts listening in the new language
-        return useTyping(T.noVoice);
+        const nextLang = { 'ar-JO': 'ar-SA', 'ar-SA': 'ar-EG', 'ar-EG': 'ar' }[speechLang];
+        if (nextLang) { speechLang = nextLang; return; }
+        useWavFallback = true; return;
       }
-      if (['not-allowed', 'service-not-allowed', 'audio-capture'].includes(e.error)) useTyping(e.error === 'audio-capture' ? T.noVoice : T.errors.mic);
+      if (e.error === 'not-allowed') {
+        micBlocked = true;
+        setPtt(false);
+        return showTypebox(T.errors.mic);
+      }
+      if (['service-not-allowed', 'audio-capture', 'network'].includes(e.error)) {
+        if (++srErrors >= 2) useWavFallback = true;
+      }
     };
     rec.onend = () => {
       rec = null;
       clearTimeout(quiet);
-      if (sent || ended || busy || typing) return;
+      if (sent || ended || busy || micBlocked) return;
       if (latest.trim()) return sendNow();
-      // Silence: keep listening (offer typing after a long silence).
-      if (++emptyListens >= 8) useTyping(T.typeHint);
-      else setTimeout(listen, 120);
+      // Never kill voice listening permanently on silences; switch to WAV fallback if SR repeatedly stalls.
+      if (++emptyListens >= 5 && !useWavFallback) { useWavFallback = true; emptyListens = 0; showTypebox(); }
+      else if (emptyListens >= 3) showTypebox();
+      if (!ended && !muted && !busy) setTimeout(listen, 160);
     };
     mode('listening browser'); setState(T.listening);
-    try { rec.start(); } catch (e) { setTimeout(listen, 600); }
+    setPtt(true, true, T.pttListen);
+    try { rec.start(); } catch (e) { useWavFallback = true; setTimeout(listen, 200); }
   }
+
+  $('btn-ptt').addEventListener('click', () => {
+    if (ended || busy || muted) return;
+    if (activePttSend) activePttSend();
+    else listen();
+  });
 
   $('typebox').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -532,7 +760,8 @@
     clearInterval(tick); cancelAnimationFrame(raf);
     browserMode = false;
     try { rec && rec.abort(); } catch (e) {}
-    try { window.speechSynthesis && speechSynthesis.cancel(); } catch (e) {}
+    if (wavCancelFn) wavCancelFn();
+    try { stopSpeaking(); } catch (e) {}
     try { dc && dc.close(); } catch (e) {}
     try { pc && pc.close(); } catch (e) {}
     try { mic && mic.getTracks().forEach(t => t.stop()); } catch (e) {}
@@ -557,7 +786,10 @@
   $('btn-mute').addEventListener('click', () => {
     muted = !muted;
     mic && mic.getTracks().forEach(t => { t.enabled = !muted; });
-    if (browserMode) { if (muted) { try { rec && rec.abort(); } catch (e) {} } else if (!busy) listen(); }
+    if (browserMode) {
+      if (muted) { try { rec && rec.abort(); } catch (e) {} if (wavCancelFn) wavCancelFn(); setPtt(false); }
+      else if (!busy) listen();
+    }
     $('btn-mute').classList.toggle('on', muted);
     $('mute-label').textContent = muted ? T.unmute : T.mute;
     setState(muted ? T.muted : T.listening);

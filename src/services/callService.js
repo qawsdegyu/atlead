@@ -411,9 +411,21 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     const used = [];
     for (let step = 0; step < 4; step++) {
       const last = step === 3; // after 3 tool calls, the model must speak
-      const { text: raw } = await ai.chatWithFailover(system, history, last ? `${prompt}\n\n(لا أدوات الآن: قل للعميل الرد المناسب في say.)` : prompt, { json: true, temperature: 0.5, timeout: 20000, maxTokens: 180 });
+      const { text: raw } = await ai.chatWithFailover(system, history, last ? `${prompt}\n\n(لا أدوات الآن: قل للعميل الرد المناسب في say.)` : prompt, { json: true, temperature: 0.5, timeout: 25000, maxTokens: 450 });
       let r = {};
-      try { r = JSON.parse(String(raw).replace(/^```(json)?|```$/g, '').trim()); } catch { r = { say: String(raw || '').slice(0, 400) }; }
+      const cleaned = String(raw || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+      try {
+        r = JSON.parse(cleaned);
+      } catch {
+        const objMatch = cleaned.match(/\{[\s\S]*\}/);
+        if (objMatch) {
+          try { r = JSON.parse(objMatch[0]); } catch { /* fall through */ }
+        }
+        if (!r || typeof r.say !== 'string') {
+          const sayMatch = cleaned.match(/"say"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+          r = { say: sayMatch ? sayMatch[1].replace(/\\"/g, '"') : (cleaned.startsWith('{') ? '' : cleaned.slice(0, 400)) };
+        }
+      }
       const tool = !last && ['get_free_times', 'book_engineer_meeting', 'end_call'].includes(r.tool) ? r.tool : null;
       if (tool && tool !== 'end_call') {
         const start = tool === 'book_engineer_meeting' ? this.matchOffered(r.start, this.get(token).free_slots) : '';
@@ -439,6 +451,29 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     this.save(after);
     if (out.say) this.addTranscript(token, [{ role: 'assistant', text: out.say, offered_slots: offeredSlots, offered_slot_text: offeredSlotText }]);
     return out;
+  }
+
+  /** Audio-upload voice turn for browsers without working SpeechRecognition (e.g. mobile WebViews, Firefox). */
+  async voiceTurn(token, audioBase64, mimeType = 'audio/wav', speechReview = null) {
+    const { session, error } = this.usable(token);
+    if (error) throw Object.assign(new Error(error), { code: error });
+    const raw = String(audioBase64 || '').replace(/^data:[^,]+,/, '').trim();
+    if (!raw) throw Object.assign(new Error('empty_audio'), { code: 'empty_audio' });
+    const buf = Buffer.from(raw, 'base64');
+    if (!buf.length || buf.length > 5 * 1024 * 1024) throw Object.assign(new Error('invalid_audio'), { code: 'invalid_audio' });
+    const ai = require('./aiService');
+    const transcript = String(await ai.transcribeBuffer(buf, mimeType || 'audio/wav') || '').trim();
+    const lang = session.lang || 'ar';
+    if (!transcript) {
+      return {
+        empty: true,
+        transcript: '',
+        say: lang === 'en' ? 'I could not hear clearly, could you repeat that?' : 'ما سمعتك بوضوح، ممكن تعيد آخر جملة؟',
+        end: false
+      };
+    }
+    const r = await this.turn(token, transcript, speechReview);
+    return { empty: false, transcript, ...r };
   }
 
   todayCalendar() {

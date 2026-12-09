@@ -37,6 +37,17 @@ api.post('/:token/turn', guard, async (req, res) => {
   }
 });
 
+// Universal audio voice turn (PCM WAV base64 -> AI transcription -> assistant reply)
+api.post('/:token/voice', guard, async (req, res) => {
+  try {
+    const r = await callService.voiceTurn(req.params.token, req.body?.audio_base64, req.body?.mime_type, req.body?.speech_review || null);
+    res.json({ ok: true, empty: !!r.empty, transcript: r.transcript || '', say: r.say, end: !!r.end });
+  } catch (e) {
+    console.warn('[Call] voice turn failed:', e.message);
+    res.status(['not_found', 'expired', 'completed', 'empty_audio', 'invalid_audio'].includes(e.code) ? 400 : 502).json({ ok: false, error: e.code || 'failed' });
+  }
+});
+
 // Studio-quality voice synthesis (TTS) for the call
 api.post('/:token/tts', guard, async (req, res) => {
   try {

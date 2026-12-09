@@ -456,3 +456,72 @@ test('the analysis never says "meeting booked" when nothing was booked', async (
   const prompt = calls.filter(c => /openrouter/.test(c.url)).pop().body.messages.map(m => m.content).join('\n');
   assert.match(prompt, /لم يُحجز أي اجتماع في التقويم/, 'the analyst is told the real booking state');
 });
+
+test('POST /api/call/:token/voice validates audio, falls back across audio models, and drives two-way browser turns', async () => {
+  storage.updateSettings({ ai: { openai_api_key: '' } }, { skipDbSync: true });
+  const conv = newConv('ندى');
+  const s = callService.createSession(conv);
+  await http(app.base, `/api/call/${s.token}/start`, { method: 'POST' });
+
+  const emptyRes = await http(app.base, `/api/call/${s.token}/voice`, { method: 'POST', json: { audio_base64: '' } });
+  assert.equal(emptyRes.status, 400);
+  assert.equal(emptyRes.body.error, 'empty_audio');
+
+  fake('post', /openrouter\.ai/, (req) => {
+    const body = req.body;
+    const isAudio = Array.isArray(body?.messages?.[0]?.content) && body.messages[0].content.some(p => p.type === 'input_audio');
+    if (isAudio) {
+      if (body.model === 'google/gemini-3.5-flash') {
+        return { __status: 404, data: { error: { message: 'Model is no longer available' } } };
+      }
+      const nextTranscript = answers.shift();
+      return { choices: [{ message: { content: nextTranscript } }] };
+    }
+    const next = answers.shift();
+    return { choices: [{ message: { content: typeof next === 'string' ? next : JSON.stringify(next) } }] };
+  });
+
+  const wavBase64 = 'data:audio/wav;base64,' + Buffer.from('RIFFtest-wav-audio').toString('base64');
+  answers = ['مرحبا، عندي شركة عقارات وبدي نظام متابعة', { say: 'أهلاً ندى! كم استفسار تقريباً بيوصلكم باليوم؟', tool: null }];
+  const okRes = await http(app.base, `/api/call/${s.token}/voice`, { method: 'POST', json: { audio_base64: wavBase64, mime_type: 'audio/wav' } });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.body.ok, true);
+  assert.equal(okRes.body.empty, false);
+  assert.equal(okRes.body.transcript, 'مرحبا، عندي شركة عقارات وبدي نظام متابعة');
+  assert.match(okRes.body.say, /أهلاً ندى/);
+
+  const audioModelsTried = calls.filter(c => /openrouter/.test(c.url) && Array.isArray(c.body?.messages?.[0]?.content)).map(c => c.body.model);
+  assert.deepEqual(audioModelsTried, ['google/gemini-3.5-flash', 'google/gemini-3.8-flash']);
+
+  answers = ['   '];
+  const silentRes = await http(app.base, `/api/call/${s.token}/voice`, { method: 'POST', json: { audio_base64: wavBase64, mime_type: 'audio/wav' } });
+  assert.equal(silentRes.status, 200);
+  assert.equal(silentRes.body.empty, true);
+  assert.match(silentRes.body.say, /ما سمعتك بوضوح/);
+  assert.deepEqual(callService.get(s.token).transcript.map(l => l.role), ['customer', 'assistant']);
+
+  storage.updateSettings({ ai: { openai_api_key: 'sk-openai-secret' } }, { skipDbSync: true });
+});
+
+test('browser turn recovers cleanly from fenced markdown JSON or truncated JSON without speaking braces', async () => {
+  storage.updateSettings({ ai: { openai_api_key: '' } }, { skipDbSync: true });
+  const conv = newConv('ليث');
+  const s = callService.createSession(conv);
+  await http(app.base, `/api/call/${s.token}/start`, { method: 'POST' });
+
+  fake('post', /openrouter\.ai/, () => ({ choices: [{ message: { content: answers.shift() } }] }));
+
+  answers = ['```json\n{"say": "أهلاً ليث، شو نوع شغلك؟", "tool": null}\n```'];
+  const fenced = await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: 'مرحبا' } });
+  assert.equal(fenced.status, 200);
+  assert.equal(fenced.body.say, 'أهلاً ليث، شو نوع شغلك؟');
+
+  answers = ['{"say": "ممتاز، كم عميل بتتواصلوا معه شهرياً؟", "to'];
+  const truncated = await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: 'متجر إلكتروني' } });
+  assert.equal(truncated.status, 200);
+  assert.equal(truncated.body.say, 'ممتاز، كم عميل بتتواصلوا معه شهرياً؟');
+  assert.doesNotMatch(truncated.body.say, /[{}]/);
+
+  storage.updateSettings({ ai: { openai_api_key: 'sk-openai-secret' } }, { skipDbSync: true });
+});
+

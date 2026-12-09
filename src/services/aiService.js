@@ -1383,15 +1383,10 @@ Your previous answer was in Arabic. The customer writes in English — return th
     };
   }
 
-  // Audio transcription (Voice notes - الفويسّات)
-  async transcribeAudio(audioFilePath, mimeType = 'audio/ogg') {
-    let audioBuffer;
-    try {
-      audioBuffer = fs.readFileSync(audioFilePath);
-    } catch {
-      return null;
-    }
-    const prompt = 'أنت خبير تفريغ صوتي دقيق للغة العربية واللهجة الأردنية. قم بتفريغ هذا التسجيل الصوتي بدقة تامة واكتب النص المنطوق فقط بدون أي مقدمات أو تعليقات إضافية:';
+  // Audio transcription (Voice notes & browser WAV calls)
+  async transcribeBuffer(audioBuffer, mimeType = 'audio/ogg') {
+    if (!audioBuffer || !audioBuffer.length) return null;
+    const prompt = 'أنت خبير تفريغ صوتي دقيق للغة العربية واللهجة الأردنية والإنجليزية. قم بتفريغ هذا التسجيل الصوتي بدقة تامة واكتب النص المنطوق فقط بدون أي مقدمات أو تعليقات إضافية (وإذا كان المقطع صمتاً تاماً أعد فراغاً):';
     for (const p of this.getProviders()) {
       try {
         if (p.type === 'gemini') {
@@ -1402,17 +1397,24 @@ Your previous answer was in Arabic. The customer writes in English — return th
           const t = res.data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
           if (t) return t;
         } else if (p.type === 'openrouter') {
-          // Audio input through OpenRouter (Gemini understands voice notes well).
-          const fmt = /mpeg|mp3/.test(mimeType) ? 'mp3' : /wav/.test(mimeType) ? 'wav' : /mp4|m4a|aac/.test(mimeType) ? 'm4a' : 'ogg';
-          const res = await axios.post(`${OPENAI_COMPATIBLE.openrouter.base}/chat/completions`, {
-            model: 'google/gemini-2.5-flash',
-            messages: [{ role: 'user', content: [
-              { type: 'text', text: prompt },
-              { type: 'input_audio', input_audio: { data: audioBuffer.toString('base64'), format: fmt } }
-            ] }]
-          }, { headers: { Authorization: `Bearer ${p.key}` }, timeout: 40000 });
-          const t = String(res.data?.choices?.[0]?.message?.content || '').trim();
-          if (t) return t;
+          const fmt = /mpeg|mp3/.test(mimeType) ? 'mp3' : /wav/.test(mimeType) ? 'wav' : /mp4|m4a|aac/.test(mimeType) ? 'm4a' : /webm/.test(mimeType) ? 'webm' : 'ogg';
+          for (const audioModel of ['google/gemini-3.5-flash', 'google/gemini-3.8-flash', 'google/gemini-2.5-flash-lite']) {
+            try {
+              const res = await axios.post(`${OPENAI_COMPATIBLE.openrouter.base}/chat/completions`, {
+                model: audioModel,
+                messages: [{ role: 'user', content: [
+                  { type: 'text', text: prompt },
+                  { type: 'input_audio', input_audio: { data: audioBuffer.toString('base64'), format: fmt } }
+                ] }]
+              }, { headers: { Authorization: `Bearer ${p.key}` }, timeout: 40000 });
+              const t = String(res.data?.choices?.[0]?.message?.content || '').trim();
+              if (t) return t;
+              break;
+            } catch (modelErr) {
+              const msg = modelErr.response?.data?.error?.message || modelErr.message;
+              if (!(/no longer available|not a valid model|no endpoints found/i.test(String(msg)) || modelErr.response?.status === 404)) throw modelErr;
+            }
+          }
         } else if (p.type === 'openai' || p.type === 'groq') {
           const form = new FormData();
           const ext = (mimeType.split('/')[1] || 'ogg').split(';')[0];
@@ -1431,6 +1433,16 @@ Your previous answer was in Arabic. The customer writes in English — return th
     }
     // No transcription engine available: don't invent content, just flag it.
     return null;
+  }
+
+  async transcribeAudio(audioFilePath, mimeType = 'audio/ogg') {
+    let audioBuffer;
+    try {
+      audioBuffer = fs.readFileSync(audioFilePath);
+    } catch {
+      return null;
+    }
+    return this.transcribeBuffer(audioBuffer, mimeType);
   }
 
   /**

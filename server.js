@@ -17,7 +17,7 @@ const PORT = process.env.PORT || 3000;
 // Middleware
 app.use(cors());
 // Keep public call-turn payloads small; transcript batches get a separate bounded allowance.
-app.use('/api/call', (req, res, next) => express.json({ limit: req.path.endsWith('/turn') ? '12kb' : '2mb' })(req, res, next));
+app.use('/api/call', (req, res, next) => express.json({ limit: req.path.endsWith('/turn') ? '12kb' : '6mb' })(req, res, next));
 app.use('/api/call', (err, req, res, next) => {
   if (err?.type === 'entity.too.large') return res.status(413).json({ ok: false, error: 'payload_too_large' });
   next(err);

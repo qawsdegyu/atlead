@@ -391,11 +391,13 @@ ${String(knowledge.groundingText() || '').slice(0, 14000)}`;
     const lang = s.lang || 'ar';
     const system = `${this.instructions(s, conv, lang)}
 
-طريقة الرد في هذه المكالمة: صوتك يُقرأ بصوت الجهاز، فأعد JSON فقط بهذا الشكل:
+طريقة الرد في هذه المكالمة: صوتك يُقرأ بصوت الجهاز، فأعد كائن JSON خام فقط يبدأ بـ { وينتهي بـ } بهذا الشكل:
 {"say": "ما ستقوله للعميل الآن", "tool": null, "start": null}
+- ممنوع كتابة أي مقدمة مثل Here is the JSON أو علامات \`\`\`json؛ أعد الكائن مباشرة.
 - say: مثل إنسان على التلفون: جملة قصيرة جداً (12 كلمة أو أقل) فيها سؤال واحد فقط. ممنوع تجمع سؤالين أو ثلاثة بنفس الرد. لا تكرر التحية ولا تعيد كلام العميل. بدون روابط أو رموز أو إيموجي أو تعداد.
+- للمواعيد: احتفظ بصيغة التاريخ والوقت الرقمية من أداة التقويم داخل say (مثل 10/12 الساعة 10:00) وسيقوم النظام بنطقها طبيعياً؛ أمّا باقي الأرقام الكبيرة فاكتبها بالعربية بوضوح.
+- إذا طلب العميل حجز موعد أو استشارة مع المهندس أو البدء، وكانت بياناته الأساسية (النشاط والمشكلة وصاحب القرار) واضحة: استدعِ get_free_times فوراً في هذه الخطوة واقترح عليه وقتين أو ثلاثة متاحين؛ لا تنهِ المكالمة بـ end_call قبل عرض المواعيد ومحاولة تثبيت اختياره.
 - إذا سأل عن السعر: جملة واحدة قصيرة (السعر بيتحدد حسب احتياجك بعد استشارة مجانية مع المهندس) ثم سؤالك التالي.
-- اكتب بالعامية الأردنية البسيطة وبكلمات واضحة النطق.
 - tool: null أو "get_free_times" أو "book_engineer_meeting" أو "end_call".
 - لاستخدام get_free_times أو book_engineer_meeting اترك say فارغاً، وضع في start الوقت بصيغة YYYY-MM-DD HH:MM عند الحجز. ستصلك النتيجة ثم تكمل.
 - end_call: ضع جملة الوداع في say.
@@ -411,22 +413,21 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     const used = [];
     for (let step = 0; step < 4; step++) {
       const last = step === 3; // after 3 tool calls, the model must speak
-      const { text: raw } = await ai.chatWithFailover(system, history, last ? `${prompt}\n\n(لا أدوات الآن: قل للعميل الرد المناسب في say.)` : prompt, { json: true, temperature: 0.5, timeout: 25000, maxTokens: 450 });
-      let r = {};
-      const cleaned = String(raw || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-      try {
-        r = JSON.parse(cleaned);
-      } catch {
-        const objMatch = cleaned.match(/\{[\s\S]*\}/);
-        if (objMatch) {
-          try { r = JSON.parse(objMatch[0]); } catch { /* fall through */ }
-        }
-        if (!r || typeof r.say !== 'string') {
-          const sayMatch = cleaned.match(/"say"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-          r = { say: sayMatch ? sayMatch[1].replace(/\\"/g, '"') : (cleaned.startsWith('{') ? '' : cleaned.slice(0, 400)) };
-        }
-      }
+      const { text: raw } = await ai.chatWithFailover(system, history, last ? `${prompt}\n\n(لا أدوات الآن: قل للعميل الرد المناسب في say.)` : prompt, { json: true, temperature: 0.4, timeout: 15000, maxTokens: 280, fastVoice: true });
+      const r = this.parseTurnResponse(raw);
       const tool = !last && ['get_free_times', 'book_engineer_meeting', 'end_call'].includes(r.tool) ? r.tool : null;
+      const curSession = this.get(token);
+      const calendarAvailable = !!curSession?.mock_calendar || require('./calendarService').isActive();
+      const wantsBookingNow = said && /(?:أحجز|احجز|حجز|نحجز|موعد|استشارة|اجتماع\s*(?:مع\s*)?(?:ال)?مهندس|نبدأ|نبلش|أبدأ|ابدا|book|schedule|meeting|consultation)/i.test(said);
+      if (tool === 'end_call' && !last && calendarAvailable && wantsBookingNow && !curSession?.appointment && !curSession?.free_times_checked_at) {
+        const result = await this.tool(token, 'get_free_times', {});
+        if (Array.isArray(result?.slots) && result.slots.length) {
+          const cur = this.get(token); cur.free_slots = result.slots; this.save(cur);
+        }
+        used.push({ tool: 'get_free_times', args: {}, result });
+        prompt += `\n\n[العميل طلب حجز موعد ولم تُعرض عليه المواعيد بعد. نتيجة get_free_times]: ${JSON.stringify(result)}\nلا تنهِ المكالمة الآن؛ اعرض عليه المواعيد المتاحة أو أخبره بالنتيجة في say.`;
+        continue;
+      }
       if (tool && tool !== 'end_call') {
         const start = tool === 'book_engineer_meeting' ? this.matchOffered(r.start, this.get(token).free_slots) : '';
         const result = await this.tool(token, tool, { start });
@@ -571,29 +572,121 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     return this.phoneticArabic(raw);
   }
 
-  /** Server-side high quality speech synthesis (TTS) using OpenAI's tts-1 */
-  async synthesizeSpeech(text, voice = 'alloy') {
-    const key = this.apiKey();
-    if (!key) return null;
-    const clean = this.phoneticArabic(this.speakable(text));
-    const VALID_VOICES = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'];
-    const chosenVoice = VALID_VOICES.includes(String(voice || '').toLowerCase()) ? String(voice).toLowerCase() : 'alloy';
+  /** Safely parse LLM JSON turn output without ever leaking code fences or preambles like "Here is the JSON requested". */
+  parseTurnResponse(raw) {
+    const stripped = String(raw || '').replace(/```(?:json)?/gi, '').trim();
+    if (!stripped) return { say: '' };
     try {
-      const res = await axios.post('https://api.openai.com/v1/audio/speech', {
-        model: 'tts-1',
-        voice: chosenVoice,
-        input: clean,
-        speed: 1.02 // Energetic natural cadence
-      }, {
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        responseType: 'arraybuffer',
-        timeout: 10000
-      });
-      return Buffer.from(res.data);
-    } catch (e) {
-      console.warn('[Call] TTS synthesis failed:', e.message);
-      return null;
+      const parsed = JSON.parse(stripped);
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch { /* try extracting embedded object */ }
+
+    const firstBrace = stripped.indexOf('{');
+    const lastBrace = stripped.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        const parsed = JSON.parse(stripped.slice(firstBrace, lastBrace + 1));
+        if (parsed && typeof parsed === 'object') return parsed;
+      } catch { /* fall through to regex recovery */ }
     }
+
+    const sayMatch = stripped.match(/"say"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
+    if (sayMatch) {
+      return { say: sayMatch[1].replace(/\\"/g, '"').replace(/\\n/g, ' ') };
+    }
+
+    const looksLikeJsonLeak = /(?:here\s+is\s+(?:the\s+)?json|\brequested\b|^\s*json\b|\{|"say"\s*:|"tool"\s*:)/i.test(stripped);
+    return { say: looksLikeJsonLeak ? '' : stripped.slice(0, 400) };
+  }
+
+  /** Wrap raw 16-bit PCM mono 24kHz chunks in a standard RIFF WAV header when upstream returns headerless PCM. */
+  ensureWavBuffer(buf, sampleRate = 24000) {
+    if (!Buffer.isBuffer(buf) || buf.length < 16) return buf;
+    if (buf.subarray(0, 4).toString('ascii') === 'RIFF') return buf;
+    const hdr = Buffer.alloc(44);
+    hdr.write('RIFF', 0);
+    hdr.writeUInt32LE(36 + buf.length, 4);
+    hdr.write('WAVE', 8);
+    hdr.write('fmt ', 12);
+    hdr.writeUInt32LE(16, 16);
+    hdr.writeUInt16LE(1, 20);
+    hdr.writeUInt16LE(1, 22);
+    hdr.writeUInt32LE(sampleRate, 24);
+    hdr.writeUInt32LE(sampleRate * 2, 28);
+    hdr.writeUInt16LE(2, 32);
+    hdr.writeUInt16LE(16, 34);
+    hdr.write('data', 36);
+    hdr.writeUInt32LE(buf.length, 40);
+    return Buffer.concat([hdr, buf]);
+  }
+
+  /** Server-side natural Arabic & English speech synthesis via OpenAI TTS or OpenRouter Speech APIs. */
+  async synthesizeSpeech(text, voice = 'alloy') {
+    const clean = this.phoneticArabic(this.speakable(text));
+    if (!clean) return null;
+
+    const openaiKey = this.apiKey();
+    if (openaiKey) {
+      const VALID_VOICES = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'];
+      const chosenVoice = VALID_VOICES.includes(String(voice || '').toLowerCase()) ? String(voice).toLowerCase() : 'alloy';
+      try {
+        const res = await axios.post('https://api.openai.com/v1/audio/speech', {
+          model: 'tts-1',
+          voice: chosenVoice,
+          input: clean,
+          speed: 1.02
+        }, {
+          headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
+          responseType: 'arraybuffer',
+          timeout: 10000
+        });
+        const buf = Buffer.from(res.data);
+        if (buf.length > 100) return { buffer: buf, contentType: 'audio/mpeg' };
+      } catch (e) {
+        console.warn('[Call] OpenAI TTS synthesis failed:', e.message);
+      }
+    }
+
+    const orKey = this.openRouterKey();
+    if (orKey) {
+      const femaleVoice = /nova|shimmer|coral|sarah|alice|kore|ara/i.test(String(voice || ''));
+      const candidates = [
+        { model: 'google/gemini-3.8-flash-lite-tts', voice: femaleVoice ? 'Kore' : 'Orus', format: 'wav', contentType: 'audio/wav' },
+        { model: 'google/gemini-2.5-flash-tts', voice: femaleVoice ? 'Kore' : 'Orus', format: 'wav', contentType: 'audio/wav' },
+        { model: 'elevenlabs/eleven-v4-turbo', voice: femaleVoice ? 'sarah' : 'george', format: 'mp3', contentType: 'audio/mpeg' },
+        { model: 'x-ai/grok-voice-tts-1.0', voice: femaleVoice ? 'ara' : 'rex', format: 'mp3', contentType: 'audio/mpeg' }
+      ];
+      for (const c of candidates) {
+        try {
+          const res = await axios.post('https://openrouter.ai/api/v1/audio/speech', {
+            model: c.model,
+            voice: c.voice,
+            input: clean,
+            response_format: c.format
+          }, {
+            headers: { Authorization: `Bearer ${orKey}`, 'Content-Type': 'application/json' },
+            responseType: 'arraybuffer',
+            timeout: 12000
+          });
+          const headerCt = String(res.headers?.['content-type'] || '').toLowerCase();
+          if (headerCt.includes('application/json') || headerCt.includes('text/html')) continue;
+          const rawData = res.data;
+          let buf = Buffer.isBuffer(rawData) ? rawData : (rawData instanceof ArrayBuffer || ArrayBuffer.isView(rawData) ? Buffer.from(rawData) : null);
+          if (!buf || buf.length < 120 || buf[0] === 0x7b || buf[0] === 0x3c) continue;
+          if (c.format === 'wav') buf = this.ensureWavBuffer(buf);
+          const contentType = buf.subarray(0, 4).toString('ascii') === 'RIFF' ? 'audio/wav' : c.contentType;
+          return { buffer: buf, contentType };
+        } catch (e) {
+          const rawErr = e.response?.data;
+          const errMsg = Buffer.isBuffer(rawErr) || rawErr instanceof ArrayBuffer || ArrayBuffer.isView(rawErr)
+            ? Buffer.from(rawErr).toString('utf8').slice(0, 160)
+            : (rawErr && typeof rawErr === 'object' ? JSON.stringify(rawErr).slice(0, 160) : String(rawErr || e.message));
+          console.warn(`[Call] OpenRouter TTS (${c.model}) failed:`, errMsg);
+        }
+      }
+    }
+
+    return null;
   }
 
   async startOpenAi(session, conv, lang, cfg) {
@@ -845,6 +938,7 @@ ${transcript}
 الحكم على الشراء (بناءً على كلام العميل فقط):
 - buying_probability: رقم من 0 إلى 100 يقدّر احتمال أن يشتري فعلاً.
 - qualified = true فقط إذا اجتمعت كلها: عنده نشاط تجاري حقيقي، وعنده مشكلة نحلها، وعنده نية واضحة للبدء أو للاجتماع مع المهندس، وهو صاحب القرار أو يمثّله. غير ذلك false (مثلاً طالب، فضول، بدون شركة، بدون نية، رفض واضح).
+- decision_maker: صفة المتحدث بالقرار كما ذكرها؛ إذا أكد أنه المالك أو صاحب القرار أو أن العمل له وحده أو القرار بيده اكتب بوضوح: "نعم، هو المالك وصاحب القرار"، وإذا قال إن القرار ليس بيده أو يحتاج موافقة غيره اكتب بوضوح: "لا، ليس صاحب القرار"، وإلا اتركه "".
 - classification: Hot (جاهز ونيته واضحة)، Warm (مهتم لكن متردد أو ينقصه شيء)، Cold (غير مهتم أو غير مناسب).
 - next_step: ما تم الاتفاق عليه فعلاً بالمكالمة (اجتماع محجوز؟ تواصل الفريق؟ لا شيء؟).
 - أي حقل لم يذكره العميل اتركه "" ولا تكتب نصاً من عندك.
@@ -880,12 +974,18 @@ customer_name, company_name, job_title, location, business_type, team_size, mont
     const present = (value) => !!String(value || '').trim() && !/^(غير معروف|غير محدد|لا يوجد|unknown|n\/a|-)$/i.test(String(value).trim());
     const business = present(analysis.business_type) || present(conv.business_type);
     const problem = present(analysis.identified_problem) || present(conv.identified_problem);
-    const decision = String(analysis.decision_maker || '').trim();
-    const decisionClear = present(decision)
-      && !/(مش|ليس|لست|غير|ما بعرف|لا|مو صاحب|not\s+(the\s+)?decision|not\s+owner|unknown)/i.test(decision)
-      && /(نعم|ايوه|أيوه|أنا|انا|المالك|صاحب|مدير|مفوّض|مفوض|قرار|yes|owner|founder|director|partner|authorized|decision maker)/i.test(decision);
-    const customerWords = (session?.transcript || []).filter(line => line.role === 'customer').map(line => line.text).join(' ');
-    const clearIntent = /(جاهز|جاهزة|مستعد|مستعدة|بدي.{0,24}(?:أحجز|احجز|موعد|استشارة|أبدأ|ابدا|نبدأ|نشتري|أشتري|نطبق|نشتغل)|حاب(?:ب|ة)?.{0,24}(?:أحجز|موعد|استشارة|نبدأ|نشتري|نطبق|ابدأ)|أريد.{0,24}(?:حجز|موعد|استشارة|أبدأ|البدء)|خلينا.{0,16}(?:نبدأ|نحجز)|موافق.{0,20}(?:موعد|استشارة|نبدأ|نجتمع)|نحجز.{0,20}(?:موعد|استشارة|المهندس)|اجتماع مع المهندس|موعد مع المهندس|ready to (?:start|buy|book|meet)|want to (?:start|buy|book|meet)|let'?s (?:start|book)|schedule (?:a )?(?:meeting|consultation)|book (?:a )?(?:meeting|consultation)|yes.{0,20}(?:meeting|consultation|start))/i.test(customerWords);
+    const decision = String(analysis.decision_maker || conv.decision_maker || '').trim();
+    const negDecision = /(?:^|[^\p{L}\p{N}])(?:مش|ليس|لست|ما\s+بعرف|لا(?![\p{L}])|مو\s*صاحب|غير\s*(?:صاحب|مخول|مفوّض|مفوض|مسؤول|مالك)|not\s+(?:the\s+)?decision|not\s+(?:the\s+)?owner|not\s+authorized)(?:$|[^\p{L}\p{N}])/iu;
+    const posDecision = /(?:نعم|أكيد|اكيد|ايوه|أيوه|أنا|انا|المالك|مالك|صاحب|مدير|مؤسس|شريك|مفوّض|مفوض|مسؤول|صلاحية|قرار|له\s+وحده|لي\s+وحدي|متجره|شركته|محله|عيادته|بنفسي|بنفسه|وحدي|وحده|بيده|يملك|يدير|أدير|yes|owner|founder|director|partner|authorized|decision\s*maker)/i;
+    const decisionClear = present(decision) && !negDecision.test(decision) && posDecision.test(decision);
+
+    const transcript = Array.isArray(session?.transcript) ? session.transcript : [];
+    const customerWords = transcript.filter(line => line.role === 'customer').map(line => line.text).join(' ');
+    const explicitIntent = /(جاهز|جاهزة|مستعد|مستعدة|(?:بدي|بدنا|أريد|اريد|حاب(?:ب|ة)?|ناوي|أبغى|ممكن|خلينا|يلا).{0,32}(?:أحجز|احجز|حجز|موعد|استشارة|اجتماع|أبدأ|ابدا|نبدأ|نبدئ|نبلش|أبلش|نشتري|أشتري|نطبق|نشتغل|أتفق|نتفق|أكلم|أحكي|أتواصل)|(?:أحجز|احجز|ثبت|رتب|حدد|نثبت|نحدد|نحجز).{0,24}(?:لي|لك)?\s*(?:موعد|استشارة|اجتماع|الموعد|مع\s*المهندس)|استشارة\s*(?:مجانية\s*)?(?:مع\s*)?(?:ال)?مهندس|اجتماع\s*(?:مع\s*)?(?:ال)?مهندس|موعد\s*(?:مع\s*)?(?:ال)?مهندس|(?:أحكي|أكلم|أتكلم|أتحدث|أتواصل|احكي|اكلم|اتواصل)\s*(?:مع\s*)?(?:ال)?مهندس|شو\s*المواعيد|المواعيد\s*المتاحة|ready to (?:start|buy|book|meet)|want to (?:start|buy|book|meet)|let'?s (?:start|book)|schedule (?:a )?(?:meeting|consultation)|book (?:a )?(?:meeting|consultation)|yes.{0,20}(?:meeting|consultation|start))/i.test(customerWords);
+    const agreedToOffer = transcript.some((line, idx) => line.role === 'customer'
+      && /(?:^|\s)(?:نعم|اه|آه|أه|ايوه|أيوه|أكيد|اكيد|موافق|موافقة|تمام|طيب|ماشي|يلا|اتفقنا|متفقين|بكل تأكيد|yes|sure|ok|okay)(?:\s|[.!،؟]|$)/i.test(line.text)
+      && transcript.slice(Math.max(0, idx - 2), idx).some(prev => prev.role === 'assistant' && /(?:نحجز|تحب.*موعد|استشارة|نرتب|أرتب|المهندس|المواعيد)/i.test(prev.text)));
+    const clearIntent = explicitIntent || agreedToOffer;
     return business && problem && decisionClear && clearIntent;
   }
 

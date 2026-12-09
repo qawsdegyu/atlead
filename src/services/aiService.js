@@ -396,32 +396,34 @@ class AiService {
     if (!providers.length) throw new Error('NO_AI_KEY');
     let lastErr;
     for (const p of providers) {
-      try {
-        const text = await this.chat(p, systemPrompt, history, userPrompt, opts);
-        if (!String(text).trim()) throw new Error('Empty AI response');
-        this.lastStatus = { ok: true, provider: p.label, model: p.model, at: new Date().toISOString() };
-        return { text, provider: p };
-      } catch (err) {
-        lastErr = err;
-        const msg = err.response?.data?.error?.message || err.message;
-        // If a saved OpenRouter model ID was deprecated, try current active fallbacks automatically.
-        if (p.type === 'openrouter' && (/no longer available|not a valid model|no endpoints found/i.test(String(msg)) || err.response?.status === 404)) {
-          for (const fallbackModel of ['anthropic/claude-sonnet-5.5', 'google/gemini-3.5-flash', 'openai/gpt-5.4-mini']) {
-            if (fallbackModel === p.model) continue;
-            try {
-              const nextProvider = { ...p, model: fallbackModel };
-              const text = await this.chat(nextProvider, systemPrompt, history, userPrompt, opts);
-              if (String(text).trim()) {
-                this.lastStatus = { ok: true, provider: nextProvider.label, model: nextProvider.model, at: new Date().toISOString() };
-                return { text, provider: nextProvider };
-              }
-            } catch (fallbackErr) {
-              lastErr = fallbackErr;
+      const candidateModels = p.type === 'openrouter'
+        ? [...new Set(opts?.fastVoice
+          ? ['google/gemini-3.5-flash', p.model, 'google/gemini-3.8-flash', 'openai/gpt-5.4-mini']
+          : [p.model])]
+        : [p.model];
+      const extraOpenRouterFallbacks = ['anthropic/claude-sonnet-5.5', 'google/gemini-3.5-flash', 'openai/gpt-5.4-mini'];
+
+      for (let i = 0; i < candidateModels.length; i++) {
+        const model = candidateModels[i];
+        const provider = model === p.model ? p : { ...p, model };
+        try {
+          const text = await this.chat(provider, systemPrompt, history, userPrompt, opts);
+          if (!String(text).trim()) throw new Error('Empty AI response');
+          this.lastStatus = { ok: true, provider: provider.label, model: provider.model, at: new Date().toISOString() };
+          return { text, provider };
+        } catch (err) {
+          lastErr = err;
+          const msg = err.response?.data?.error?.message || err.message;
+          const deprecatedOrNotFound = /no longer available|not a valid model|no endpoints found/i.test(String(msg)) || err.response?.status === 404;
+          if (p.type === 'openrouter' && i === candidateModels.length - 1 && deprecatedOrNotFound) {
+            for (const fb of extraOpenRouterFallbacks) {
+              if (!candidateModels.includes(fb)) candidateModels.push(fb);
             }
           }
+          this.lastStatus = { ok: false, provider: provider.label, model: provider.model, error: msg, at: new Date().toISOString() };
+          console.error(`[AI] ${provider.label} (${provider.model}) failed:`, msg);
+          if (p.type === 'openrouter' && !opts?.fastVoice && !deprecatedOrNotFound) break;
         }
-        this.lastStatus = { ok: false, provider: p.label, model: p.model, error: msg, at: new Date().toISOString() };
-        console.error(`[AI] ${p.label} (${p.model}) failed:`, msg);
       }
     }
     throw lastErr;

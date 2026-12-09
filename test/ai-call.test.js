@@ -522,6 +522,122 @@ test('browser turn recovers cleanly from fenced markdown JSON or truncated JSON 
   assert.equal(truncated.body.say, 'ممتاز، كم عميل بتتواصلوا معه شهرياً؟');
   assert.doesNotMatch(truncated.body.say, /[{}]/);
 
+  answers = ['Here is the JSON requested:\n```json\n{"say": "أهلاً! شو أكثر شي بيتعبكم بالمبيعات؟", "tool": null}\n```'];
+  const withPreamble = await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: 'عندي مطعم' } });
+  assert.equal(withPreamble.status, 200);
+  assert.equal(withPreamble.body.say, 'أهلاً! شو أكثر شي بيتعبكم بالمبيعات؟');
+
+  answers = ['Here is the JSON requested:\n```json'];
+  const brokenPreamble = await http(app.base, `/api/call/${s.token}/turn`, { method: 'POST', json: { text: '600' } });
+  assert.equal(brokenPreamble.status, 200);
+  assert.doesNotMatch(brokenPreamble.body.say, /Here is the JSON|json/i);
+  assert.match(brokenPreamble.body.say, /ممكن تعيد/);
+
   storage.updateSettings({ ai: { openai_api_key: 'sk-openai-secret' } }, { skipDbSync: true });
 });
+
+test('POST /api/call/:token/tts synthesizes natural Arabic audio via OpenRouter when no OpenAI key is configured', async () => {
+  storage.updateSettings({ ai: { openai_api_key: '' } }, { skipDbSync: true });
+  const conv = newConv('زيد');
+  const s = callService.createSession(conv);
+
+  const ttsModelsTried = [];
+  fake('post', /openrouter\.ai\/api\/v1\/audio\/speech/, (req) => {
+    ttsModelsTried.push(req.body?.model);
+    if (req.body?.model === 'google/gemini-3.8-flash-lite-tts') {
+      return { __status: 404, data: { error: { message: 'Model not available' } } };
+    }
+    return Buffer.alloc(240, 2); // raw headerless PCM16 sample chunk -> server adds WAV header
+  });
+
+  const res = await fetch(`${app.base}/api/call/${s.token}/tts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: 'أهلاً زيد، عندك 600 استفسار بالشهر؟' })
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'audio/wav');
+  const bytes = Buffer.from(await res.arrayBuffer());
+  assert.equal(bytes.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(bytes.length, 44 + 240);
+  assert.deepEqual(ttsModelsTried, ['google/gemini-3.8-flash-lite-tts', 'google/gemini-2.5-flash-tts']);
+
+  storage.updateSettings({ ai: { openai_api_key: 'sk-openai-secret' } }, { skipDbSync: true });
+});
+
+test('qualified caller with Arabic decision phrasing is not blocked, premature end_call triggers get_free_times, and spoken Arabic clock times book cleanly', async () => {
+  storage.updateSettings({ ai: { openai_api_key: '' } }, { skipDbSync: true });
+  callService.checkBookingQualification = realCheckBookingQualification;
+
+  const conv = newConv('فادي');
+  const s = callService.createSession(conv);
+  callService.addTranscript(s.token, [
+    { role: 'assistant', text: 'تحب نحجز استشارة مع المهندس؟' },
+    { role: 'customer', text: 'نعم، أنا متجر ملابس وبوصلني ستمية رسالة باليوم، المتجر لي وحدي وبدي نبلش ونحكي مع المهندس.' }
+  ]);
+
+  assert.equal(callService.isQualifiedForEngineer({
+    qualified: true,
+    classification: 'Hot',
+    buying_probability: 85,
+    business_type: 'متجر ملابس',
+    identified_problem: 'كثرة الرسائل اليومية',
+    decision_maker: 'المتجر له وحده ولديه صلاحية كاملة'
+  }, callService.get(s.token), conv), true);
+
+  const slots = await cal.suggestions(3);
+  const slot1 = callService.localKey(slots[0], cal); // e.g. YYYY-MM-DD HH:MM
+  const hour1 = Number(slot1.slice(11, 13));
+  const arHourMap = { 9: 'تسعة الصبح', 10: 'عشرة الصبح', 11: 'احدعش الصبح', 12: 'ثنعش الظهر', 13: 'واحدة الظهر', 14: 'ثنتين العصر', 15: 'ثلاثة العصر', 16: 'أربعة العصر', 17: 'خمسة المسا' };
+  const spokenHour = arHourMap[hour1] || `الساعة ${hour1}`;
+
+  const analystPayload = {
+    business_type: 'متجر ملابس',
+    identified_problem: 'كثرة الرسائل اليومية',
+    decision_maker: 'المتجر له وحده ولديه صلاحية كاملة',
+    buying_probability: 88,
+    classification: 'Hot',
+    qualified: true,
+    summary: 'صاحب متجر ملابس جاد ويرغب بالحجز.',
+    next_step: 'حجز مع المهندس'
+  };
+
+  fake('post', /openrouter\.ai/, (req) => {
+    const sys = req.body?.messages?.[0]?.content || '';
+    if (/محلل مبيعات/.test(sys)) {
+      return { choices: [{ message: { content: JSON.stringify(analystPayload) } }] };
+    }
+    const next = answers.shift();
+    return { choices: [{ message: { content: JSON.stringify(next) } }] };
+  });
+
+  // Model wrongly tries to end_call right when customer asks to book -> server must fetch get_free_times instead of hanging up
+  answers = [
+    { say: 'شكراً لتواصلك.', tool: 'end_call' },
+    { say: `عندي ${humanSlot(slot1)}، بناسبك؟`, tool: null }
+  ];
+  const offerRes = await http(app.base, `/api/call/${s.token}/turn`, {
+    method: 'POST',
+    json: { text: 'اتفقنا بدي أحجز موعد مع المهندس بكرا' }
+  });
+  assert.equal(offerRes.status, 200);
+  assert.equal(offerRes.body.end, false);
+  assert.match(offerRes.body.say, /\d{1,2}\/\d{1,2}/);
+
+  // Customer replies in spoken Arabic words (no digits) -> choiceFrom & book_engineer_meeting still match exact slot
+  answers = [
+    { say: '', tool: 'book_engineer_meeting', start: slot1 },
+    { say: `تم، حجزتلك ${humanSlot(slot1)}.`, tool: null }
+  ];
+  const bookRes = await http(app.base, `/api/call/${s.token}/turn`, {
+    method: 'POST',
+    json: { text: `تمام ${spokenHour} بناسبني` }
+  });
+  assert.equal(bookRes.status, 200);
+  assert.equal(storage.getConversationById(conv.id).appointment_link, 'https://meet.google.com/eng-meet');
+
+  storage.updateSettings({ ai: { openai_api_key: 'sk-openai-secret' } }, { skipDbSync: true });
+});
+
+
 

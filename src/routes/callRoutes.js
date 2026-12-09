@@ -56,8 +56,8 @@ api.post('/:token/tts', guard, async (req, res) => {
     const cfg = callService.getConfig();
     const audio = await callService.synthesizeSpeech(text, cfg.voice);
     if (!audio) return res.status(501).json({ ok: false, error: 'tts_not_available' });
-    res.set('Content-Type', 'audio/mpeg');
-    res.send(audio);
+    res.set('Content-Type', audio.contentType || 'audio/mpeg');
+    res.send(audio.buffer || audio);
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }

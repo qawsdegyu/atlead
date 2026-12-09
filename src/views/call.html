@@ -221,7 +221,7 @@
       if (mic) mic.getTracks().forEach(t => t.stop());
       mic = null;
       startBrowser(s);
-      if (noMic) useTyping(T.micTyping);
+      if (noMic) { micBlocked = true; showTypebox(T.micTyping); }
       return;
     }
     if (!mic) return fail('mic');
@@ -264,12 +264,21 @@
   let micBlocked = false, useWavFallback = false, wavFinishFn = null, wavCancelFn = null, activePttSend = null;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+  let ttsAudio = null;
+  let playbackCtx = null;
   function unlockSpeech() {
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx && (!ctx || ctx.state === 'suspended')) {
-        const tmp = new AudioCtx(); tmp.resume().catch(() => {}); setTimeout(() => tmp.close().catch(() => {}), 200);
+      if (AudioCtx) {
+        if (!playbackCtx || playbackCtx.state === 'closed') playbackCtx = new AudioCtx();
+        playbackCtx.resume().catch(() => {});
       }
+      if (!ttsAudio) {
+        ttsAudio = new Audio();
+        ttsAudio.preload = 'auto';
+      }
+      ttsAudio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+      ttsAudio.play().catch(() => {});
       if (window.speechSynthesis) {
         speechSynthesis.resume();
         const u = new SpeechSynthesisUtterance(' ');
@@ -309,11 +318,15 @@
   }
   if (window.speechSynthesis) speechSynthesis.getVoices();
 
-  let currentAudio = null;
+  let currentAudio = null, currentAudioSrcNode = null;
   function stopSpeaking() {
     if (currentAudio) {
       try { currentAudio.pause(); currentAudio.currentTime = 0; } catch (e) {}
       currentAudio = null;
+    }
+    if (currentAudioSrcNode) {
+      try { currentAudioSrcNode.stop(); currentAudioSrcNode.disconnect(); } catch (e) {}
+      currentAudioSrcNode = null;
     }
     if (window.speechSynthesis) {
       try { speechSynthesis.cancel(); } catch (e) {}
@@ -333,7 +346,7 @@
       .replace(/\bInstagram\b/gi, 'إنستغرام')
       .replace(/\bFacebook\b/gi, 'فيسبوك');
 
-    // 1. Try server-side studio TTS first (available when OpenAI key is set)
+    // 1. Server-side studio Arabic/English TTS (works with OpenAI or OpenRouter keys)
     try {
       const res = await fetch(`/api/call/${token}/tts`, {
         method: 'POST',
@@ -342,24 +355,58 @@
       });
       if (res.ok) {
         const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        return new Promise((resolve) => {
-          stopSpeaking();
-          const a = new Audio(url);
-          currentAudio = a;
-          let done = false;
-          const finish = () => { if (!done) { done = true; URL.revokeObjectURL(url); currentAudio = null; resolve(); } };
-          a.onended = finish;
-          a.onerror = finish;
-          setTimeout(finish, 25000);
-          a.play().catch(finish);
-        });
+        if (blob && blob.size > 100) {
+          const url = URL.createObjectURL(blob);
+          const played = await new Promise((resolve) => {
+            stopSpeaking();
+            const a = ttsAudio || new Audio();
+            ttsAudio = a;
+            currentAudio = a;
+            let done = false;
+            const finish = (ok) => {
+              if (!done) {
+                done = true;
+                clearTimeout(guard);
+                a.onended = null;
+                a.onerror = null;
+                URL.revokeObjectURL(url);
+                currentAudio = null;
+                resolve(ok);
+              }
+            };
+            const guard = setTimeout(() => finish(true), 25000);
+            a.onended = () => finish(true);
+            a.onerror = () => finish(false);
+            a.src = url;
+            a.play().catch(() => finish(false));
+          });
+          if (played) return;
+          // Web Audio backup if HTMLAudio playback was blocked
+          if (playbackCtx) {
+            try {
+              if (playbackCtx.state === 'suspended') await playbackCtx.resume();
+              const buf = await playbackCtx.decodeAudioData(await blob.arrayBuffer());
+              await new Promise((resolve) => {
+                const srcNode = playbackCtx.createBufferSource();
+                srcNode.buffer = buf;
+                srcNode.connect(playbackCtx.destination);
+                currentAudioSrcNode = srcNode;
+                srcNode.onended = () => { currentAudioSrcNode = null; resolve(); };
+                srcNode.start(0);
+              });
+              return;
+            } catch (e) {}
+          }
+        }
       }
     } catch (e) {}
 
     // 2. Browser SpeechSynthesis with Chromium cancel-race & voice-lang guards
     if (!window.speechSynthesis) return;
     const voices = await loadVoicesReady();
+    const v = pickVoice(speechLang, voices);
+    // Avoid Windows English-only SAPI voices reading numbers in English and silently skipping Arabic.
+    if (speechLang.startsWith('ar') && voices.length > 0 && !v) return;
     if (speechSynthesis.speaking || speechSynthesis.pending) {
       stopSpeaking();
       await new Promise(r => setTimeout(r, 70));
@@ -367,7 +414,6 @@
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(clean);
       window.__activeUtterance = u;
-      const v = pickVoice(speechLang, voices);
       if (v) {
         u.voice = v;
         u.lang = v.lang; // Crucial: Windows/Android drops ar-JO if installed voice is ar-SA/ar-EG
@@ -527,7 +573,7 @@
         busy = false;
         showTypebox(T.typeHint);
       }
-      setTimeout(listen, 180);
+      setTimeout(listen, 120);
     };
 
     wavFinishFn = () => submitAudio(true);
@@ -558,10 +604,10 @@
 
     silenceTimer = setInterval(() => {
       if (finished) return;
-      if (spokeAt && lastVoiceAt && Date.now() - lastVoiceAt > 1250 && Date.now() - spokeAt > 600) {
+      if (spokeAt && lastVoiceAt && Date.now() - lastVoiceAt > 900 && Date.now() - spokeAt > 500) {
         submitAudio(false);
       }
-    }, 200);
+    }, 150);
     maxTimer = setTimeout(() => submitAudio(!!spokeAt), 14000);
   }
 
@@ -608,7 +654,7 @@
     if (r.end) return hangup('assistant');
     if (micBlocked) { mode('listening browser'); showTypebox(T.micTyping); $('typed').focus(); return; }
     // Brief echo delay so laptop/phone speaker tail doesn't falsely trigger mic speech detection
-    setTimeout(listen, 180);
+    setTimeout(listen, 120);
   }
 
   function listen() {
@@ -665,7 +711,7 @@
       latest = (finalText + ' ' + interim).trim();
       showCaption(latest, true);
       clearTimeout(quiet);
-      quiet = setTimeout(sendNow, 900);
+      quiet = setTimeout(sendNow, 650);
     };
     rec.onerror = (e) => {
       if (e.error === 'language-not-supported') {
@@ -698,6 +744,7 @@
   }
 
   $('btn-ptt').addEventListener('click', () => {
+    unlockSpeech();
     if (ended || busy || muted) return;
     if (activePttSend) activePttSend();
     else listen();
@@ -705,6 +752,7 @@
 
   $('typebox').addEventListener('submit', (e) => {
     e.preventDefault();
+    unlockSpeech();
     const t = $('typed').value.trim();
     if (!t || busy) return;
     $('typed').value = '';

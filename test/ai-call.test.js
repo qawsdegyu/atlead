@@ -639,5 +639,50 @@ test('qualified caller with Arabic decision phrasing is not blocked, premature e
   storage.updateSettings({ ai: { openai_api_key: 'sk-openai-secret' } }, { skipDbSync: true });
 });
 
+test('fastVoice routes to instant non-reasoning model, handles reply_text alias, and bundles cached TTS audio when with_audio is requested', async () => {
+  storage.updateSettings({ ai: { openai_api_key: '' } }, { skipDbSync: true });
+  callService._ttsCache?.clear();
+  const conv = newConv('عمر');
+  const s = callService.createSession(conv);
+  await http(app.base, `/api/call/${s.token}/start`, { method: 'POST' });
+
+  let ttsCalls = 0;
+  fake('post', /openrouter\.ai\/api\/v1\/audio\/speech/, () => {
+    ttsCalls++;
+    return Buffer.alloc(240, 3);
+  });
+
+  fake('post', /openrouter\.ai\/api\/v1\/chat\/completions/, (req) => {
+    assert.equal(req.body.model, 'openai/gpt-4.1-mini');
+    assert.equal(req.body.max_tokens, 650);
+    return { choices: [{ message: { content: JSON.stringify(answers.shift()) } }] };
+  });
+
+  // Model uses reply_text (from main chat schema) instead of say -> must NOT return "ممكن تعيد آخر جملة"
+  answers = [{ reply_text: 'أهلاً عمر! شو نوع نشاطك التجاري؟', tool: null }];
+  const r1 = await http(app.base, `/api/call/${s.token}/turn`, {
+    method: 'POST',
+    json: { text: 'مرحبا', with_audio: true }
+  });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.body.say, 'أهلاً عمر! شو نوع نشاطك التجاري؟');
+  assert.ok(r1.body.audio_base64, 'bundles audio inline in single HTTP response');
+  assert.equal(r1.body.audio_mime, 'audio/wav');
+  assert.equal(ttsCalls, 1);
+
+  // Same phrase again uses cached TTS buffer -> 0 extra audio API calls
+  answers = [{ reply: 'أهلاً عمر! شو نوع نشاطك التجاري؟', tool: null }];
+  const r2 = await http(app.base, `/api/call/${s.token}/turn`, {
+    method: 'POST',
+    json: { text: 'ألو', with_audio: true }
+  });
+  assert.equal(r2.status, 200);
+  assert.equal(r2.body.say, 'أهلاً عمر! شو نوع نشاطك التجاري؟');
+  assert.equal(ttsCalls, 1);
+
+  storage.updateSettings({ ai: { openai_api_key: 'sk-openai-secret' } }, { skipDbSync: true });
+});
+
+
 
 

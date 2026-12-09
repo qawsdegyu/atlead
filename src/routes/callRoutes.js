@@ -26,11 +26,22 @@ api.post('/:token/start', guard, async (req, res) => {
   }
 });
 
+async function attachAudio(say, wantAudio) {
+  if (!wantAudio || !say) return {};
+  const audio = await Promise.race([
+    callService.synthesizeSpeech(say, callService.getConfig().voice).catch(() => null),
+    new Promise(r => setTimeout(() => r(null), 7000))
+  ]);
+  if (!audio?.buffer) return {};
+  return { audio_base64: audio.buffer.toString('base64'), audio_mime: audio.contentType || 'audio/wav' };
+}
+
 // Browser-voice calls: one conversation turn (customer words in, assistant sentence out).
 api.post('/:token/turn', guard, async (req, res) => {
   try {
     const r = await callService.turn(req.params.token, String(req.body?.text || ''), req.body?.speech_review || null);
-    res.json({ ok: true, say: r.say, end: r.end }); // tool details stay on the server
+    const extra = await attachAudio(r.say, req.body?.with_audio === true);
+    res.json({ ok: true, say: r.say, end: r.end, ...extra }); // tool details stay on the server
   } catch (e) {
     console.warn('[Call] turn failed:', e.message);
     res.status(['not_found', 'expired', 'completed'].includes(e.code) ? 400 : 502).json({ ok: false, error: e.code || 'failed' });
@@ -41,7 +52,8 @@ api.post('/:token/turn', guard, async (req, res) => {
 api.post('/:token/voice', guard, async (req, res) => {
   try {
     const r = await callService.voiceTurn(req.params.token, req.body?.audio_base64, req.body?.mime_type, req.body?.speech_review || null);
-    res.json({ ok: true, empty: !!r.empty, transcript: r.transcript || '', say: r.say, end: !!r.end });
+    const extra = await attachAudio(r.say, req.body?.with_audio === true);
+    res.json({ ok: true, empty: !!r.empty, transcript: r.transcript || '', say: r.say, end: !!r.end, ...extra });
   } catch (e) {
     console.warn('[Call] voice turn failed:', e.message);
     res.status(['not_found', 'expired', 'completed', 'empty_audio', 'invalid_audio'].includes(e.code) ? 400 : 502).json({ ok: false, error: e.code || 'failed' });

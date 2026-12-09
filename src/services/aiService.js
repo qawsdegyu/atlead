@@ -342,7 +342,7 @@ class AiService {
   }
 
   /** One chat call to any provider. Returns the raw text of the model's answer. */
-  async chat(p, systemPrompt, history, userPrompt, { json = true, temperature = 0.5, timeout = 30000, maxTokens = null } = {}) {
+  async chat(p, systemPrompt, history, userPrompt, { json = true, temperature = 0.5, timeout = 30000, maxTokens = null, disableReasoning = false } = {}) {
     if (p.type === 'gemini') {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${p.model}:generateContent?key=${p.key}`;
       const contents = history.map(h => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: h.text }] }));
@@ -385,6 +385,7 @@ class AiService {
       messages,
       temperature,
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      ...(p.type === 'openrouter' && disableReasoning && /^google\/gemini-/i.test(p.model) ? { reasoning: { effort: 'none' } } : {}),
       ...(json ? { response_format: { type: 'json_object' } } : {})
     }, { headers: { Authorization: `Bearer ${p.key}`, 'Content-Type': 'application/json' }, timeout });
     return res.data?.choices?.[0]?.message?.content || '';
@@ -398,7 +399,7 @@ class AiService {
     for (const p of providers) {
       const candidateModels = p.type === 'openrouter'
         ? [...new Set(opts?.fastVoice
-          ? ['google/gemini-3.5-flash', p.model, 'google/gemini-3.8-flash', 'openai/gpt-5.4-mini']
+          ? ['openai/gpt-4.1-mini', 'openai/gpt-4o-mini', 'google/gemini-3.5-flash-lite', 'google/gemini-3.5-flash', p.model]
           : [p.model])]
         : [p.model];
       const extraOpenRouterFallbacks = ['anthropic/claude-sonnet-5.5', 'google/gemini-3.5-flash', 'openai/gpt-5.4-mini'];

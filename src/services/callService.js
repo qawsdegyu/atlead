@@ -274,7 +274,7 @@ ${cfg.extra_questions ? `أسئلة إضافية من الإدارة:\n${cfg.ext
 ${known || '- لا يوجد'}
 
 معلومات الشركة الرسمية (المرجع الوحيد):
-${String(knowledge.groundingText() || '').slice(0, 14000)}`;
+${String(knowledge.groundingText() || '').slice(0, 2600)}`;
   }
 
   tools() {
@@ -408,13 +408,15 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     let prompt = said ? `العميل: ${said}` : '(بداية المكالمة: رحّب بالعميل باسمه إن كان معروفاً، عرّف بنفسك، واطلب إذنه بكم سؤال سريع.)';
     const ai = require('./aiService');
     let out = { say: '', end: false };
+    let candidateSay = '';
     let offeredSlots = [];
     let offeredSlotText = '';
     const used = [];
     for (let step = 0; step < 4; step++) {
       const last = step === 3; // after 3 tool calls, the model must speak
-      const { text: raw } = await ai.chatWithFailover(system, history, last ? `${prompt}\n\n(لا أدوات الآن: قل للعميل الرد المناسب في say.)` : prompt, { json: true, temperature: 0.4, timeout: 15000, maxTokens: 280, fastVoice: true });
+      const { text: raw } = await ai.chatWithFailover(system, history, last ? `${prompt}\n\n(لا أدوات الآن: قل للعميل الرد المناسب في say.)` : prompt, { json: true, temperature: 0.4, timeout: 12000, maxTokens: 650, fastVoice: true, disableReasoning: true });
       const r = this.parseTurnResponse(raw);
+      if (r.say && String(r.say).trim()) candidateSay = String(r.say).trim();
       const tool = !last && ['get_free_times', 'book_engineer_meeting', 'end_call'].includes(r.tool) ? r.tool : null;
       const curSession = this.get(token);
       const calendarAvailable = !!curSession?.mock_calendar || require('./calendarService').isActive();
@@ -438,11 +440,23 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
         prompt += `\n\n[نتيجة ${tool}]: ${JSON.stringify(result)}\nالآن قل للعميل الرد المناسب (say).`;
         continue;
       }
-      offeredSlots = tool === 'end_call' ? [] : this.offeredSlotsIn(r.say, this.get(token).free_slots);
-      offeredSlotText = offeredSlots.length ? String(r.say || '').slice(0, 600) : '';
-      out = { say: this.speakable(r.say), end: tool === 'end_call' };
+      const chosenText = (r.say && String(r.say).trim()) ? r.say : candidateSay;
+      offeredSlots = tool === 'end_call' ? [] : this.offeredSlotsIn(chosenText, this.get(token).free_slots);
+      offeredSlotText = offeredSlots.length ? String(chosenText || '').slice(0, 600) : '';
+      out = { say: this.speakable(chosenText), end: tool === 'end_call' };
       if (out.end) { await this.tool(token, 'end_call'); used.push({ tool: 'end_call', args: {}, result: { ok: true } }); }
       break;
+    }
+    if (!out.say && !out.end && used.some(u => u.tool === 'get_free_times' && u.result?.slots?.length)) {
+      const topSlots = (this.get(token).free_slots || []).slice(0, 2);
+      if (topSlots.length) {
+        const cal = require('./calendarService');
+        const fmtSlot = (x) => { const d = cal.parseLocal(x.start); return d ? `${d.getDate()}/${d.getMonth() + 1} الساعة ${x.start.slice(11)}` : x.start; };
+        const rawOffer = lang === 'en' ? `I have ${topSlots.map(s => s.label_en).join(' or ')}, which suits you?` : `عندي ${topSlots.map(fmtSlot).join(' أو ')}، أي وقت بناسبك؟`;
+        offeredSlots = topSlots.map(x => x.start);
+        offeredSlotText = rawOffer;
+        out.say = this.speakable(rawOffer);
+      }
     }
     // Never leave the customer in silence.
     if (!out.say && !out.end) out.say = lang === 'en' ? 'Sorry, could you say that again?' : 'عفواً، ممكن تعيد آخر جملة؟';
@@ -574,23 +588,30 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
 
   /** Safely parse LLM JSON turn output without ever leaking code fences or preambles like "Here is the JSON requested". */
   parseTurnResponse(raw) {
+    const pickSay = (obj) => {
+      if (!obj || typeof obj !== 'object') return null;
+      const item = Array.isArray(obj) ? obj[0] : obj;
+      if (!item || typeof item !== 'object') return null;
+      const val = item.say ?? item.reply_text ?? item.reply ?? item.text ?? item.message ?? item.response ?? item.answer;
+      return typeof val === 'string' ? { ...item, say: val } : item;
+    };
     const stripped = String(raw || '').replace(/```(?:json)?/gi, '').trim();
     if (!stripped) return { say: '' };
     try {
-      const parsed = JSON.parse(stripped);
-      if (parsed && typeof parsed === 'object') return parsed;
+      const normalized = pickSay(JSON.parse(stripped));
+      if (normalized) return normalized;
     } catch { /* try extracting embedded object */ }
 
     const firstBrace = stripped.indexOf('{');
     const lastBrace = stripped.lastIndexOf('}');
     if (firstBrace >= 0 && lastBrace > firstBrace) {
       try {
-        const parsed = JSON.parse(stripped.slice(firstBrace, lastBrace + 1));
-        if (parsed && typeof parsed === 'object') return parsed;
+        const normalized = pickSay(JSON.parse(stripped.slice(firstBrace, lastBrace + 1)));
+        if (normalized) return normalized;
       } catch { /* fall through to regex recovery */ }
     }
 
-    const sayMatch = stripped.match(/"say"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
+    const sayMatch = stripped.match(/"(?:say|reply_text|reply|text|message|response|answer)"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
     if (sayMatch) {
       return { say: sayMatch[1].replace(/\\"/g, '"').replace(/\\n/g, ' ') };
     }
@@ -620,10 +641,19 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
     return Buffer.concat([hdr, buf]);
   }
 
-  /** Server-side natural Arabic & English speech synthesis via OpenAI TTS or OpenRouter Speech APIs. */
+  /** Server-side natural Arabic & English speech synthesis via OpenAI TTS or OpenRouter Speech APIs (with bounded LRU cache). */
   async synthesizeSpeech(text, voice = 'alloy') {
     const clean = this.phoneticArabic(this.speakable(text));
     if (!clean) return null;
+    this._ttsCache ||= new Map();
+    const cacheKey = `${String(voice || 'alloy').toLowerCase()}:${clean}`;
+    const cached = this._ttsCache.get(cacheKey);
+    if (cached) return cached;
+    const storeCache = (result) => {
+      if (this._ttsCache.size >= 30) this._ttsCache.delete(this._ttsCache.keys().next().value);
+      this._ttsCache.set(cacheKey, result);
+      return result;
+    };
 
     const openaiKey = this.apiKey();
     if (openaiKey) {
@@ -634,14 +664,14 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
           model: 'tts-1',
           voice: chosenVoice,
           input: clean,
-          speed: 1.02
+          speed: 1.05
         }, {
           headers: { Authorization: `Bearer ${openaiKey}`, 'Content-Type': 'application/json' },
           responseType: 'arraybuffer',
-          timeout: 10000
+          timeout: 8000
         });
         const buf = Buffer.from(res.data);
-        if (buf.length > 100) return { buffer: buf, contentType: 'audio/mpeg' };
+        if (buf.length > 100) return storeCache({ buffer: buf, contentType: 'audio/mpeg' });
       } catch (e) {
         console.warn('[Call] OpenAI TTS synthesis failed:', e.message);
       }
@@ -666,7 +696,7 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
           }, {
             headers: { Authorization: `Bearer ${orKey}`, 'Content-Type': 'application/json' },
             responseType: 'arraybuffer',
-            timeout: 12000
+            timeout: 8000
           });
           const headerCt = String(res.headers?.['content-type'] || '').toLowerCase();
           if (headerCt.includes('application/json') || headerCt.includes('text/html')) continue;
@@ -675,7 +705,7 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
           if (!buf || buf.length < 120 || buf[0] === 0x7b || buf[0] === 0x3c) continue;
           if (c.format === 'wav') buf = this.ensureWavBuffer(buf);
           const contentType = buf.subarray(0, 4).toString('ascii') === 'RIFF' ? 'audio/wav' : c.contentType;
-          return { buffer: buf, contentType };
+          return storeCache({ buffer: buf, contentType });
         } catch (e) {
           const rawErr = e.response?.data;
           const errMsg = Buffer.isBuffer(rawErr) || rawErr instanceof ArrayBuffer || ArrayBuffer.isView(rawErr)

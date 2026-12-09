@@ -409,10 +409,17 @@ ${lines.length ? lines.join('\n') : '- لا توجد أوقات متاحة خل�
     const today = localParts(new Date(), cfg.timezone);
     const dateOf = (wd) => { const off = (wd - today.weekday + 7) % 7; const p = localParts(new Date(Date.now() + off * 86400000), cfg.timezone); return `${p.d}/${p.mo}`; };
     t = t.replace(/\b(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)\b,?(?!\s*\d{1,2}\/)/gi, (m, w) => `${w} ${dateOf(EN.indexOf(w.toLowerCase()))}`);
-    t = t.replace(/(الأحد|الاحد|الاثنين|الإثنين|الثلاثاء|الأربعاء|الاربعاء|الخميس|الجمعة|السبت)(?!\s*\d{1,2}\/)/g, (m, w) => {
-      const i = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'].indexOf(w.replace('الاحد', 'الأحد').replace('الإثنين', 'الاثنين').replace('الاربعاء', 'الأربعاء'));
-      return i < 0 ? m : `${m} ${dateOf(i)}`;
-    });
+    const WD_MAP = {
+      الأحد: 0, الاحد: 0,
+      الاثنين: 1, الإثنين: 1,
+      الثلاثاء: 2, الثلاثا: 2, التلاتاء: 2, التلات: 2,
+      الأربعاء: 3, الاربعاء: 3, الأربعا: 3, الاربعا: 3,
+      الخميس: 4,
+      الجمعة: 5, الجمعه: 5,
+      السبت: 6
+    };
+    const wdPattern = Object.keys(WD_MAP).sort((a, b) => b.length - a.length).join('|');
+    t = t.replace(new RegExp(`(?<!\\p{L})(${wdPattern})(?![\\p{L}]|\\s*\\d{1,2}\\/)`, 'gu'), (m, w) => `${m} ${dateOf(WD_MAP[w])}`);
     // Spoken Arabic clock words when paired with الساعة or time-of-day ("الساعة عشرة", "ثنتين العصر", "أربعة ونص")
     const AR_HOURS = {
       واحدة: 1, واحده: 1, وحدة: 1, وحده: 1, الأولى: 1, الاولى: 1,
@@ -440,6 +447,8 @@ ${lines.length ? lines.join('\n') : '- لا توجد أوقات متاحة خل�
       else if (/الظهر/.test(full) && H >= 1 && H <= 5) H += 12;
       return `${hasSa ? 'الساعة ' : ''}${pad(H)}:${hasHalf ? '30' : '00'}`;
     });
+    // Spoken numeric half-hours ("7 ونص" -> "07:30")
+    t = t.replace(/\b(\d{1,2})\s*(?:و\s*نص|ونصف|و\s*نصف)/g, (_, h) => `${pad(+h)}:30`);
     // "الساعة 3 العصر" / "at 3" → 15:00 / 03:00
     t = t.replace(/(الساعة|at)\s*(\d{1,2})(?![:\d])(\s*(?:العصر|المسا|مساءً|بالليل|الظهر))?/gi, (m, w, h, pm) => {
       let H = +h; if (pm && H < 12) H += 12;
@@ -498,9 +507,48 @@ ${lines.length ? lines.join('\n') : '- لا توجد أوقات متاحة خل�
       if (same.length === 1) return same[0];
       if (!same.length && pm.length === 1) return pm[0];
     }
-    const ord = [/(الأول|الاول|أول وقت|first)/i, /(الثاني|التاني|second)/i, /(الثالث|التالت|third)/i].findIndex(r => r.test(text));
+    const ord = [/(الأول|الاول|أول وقت|أول موعد|اول موعد|first)/i, /(الثاني|التاني|ثاني موعد|تاني موعد|second)/i, /(الثالث|التالت|ثالث موعد|تالت موعد|third)/i].findIndex(r => r.test(text));
     if (ord >= 0 && offered[ord]) return offered[ord];
-    if (offered.length === 1 && /(تمام|اوكي|أوكي|ok|okay|yes|نعم|أكيد|اكيد|موافق|بناسبني|مناسب|works|sounds good|perfect)/i.test(text)) return offered[0];
+    // Unique day/date selection ("الأربعاء", "يوم الأربعاء بدي إياه", "بكرا", "9/12") excluding negated clauses
+    const cfg = this.getConfig();
+    const todayP = localParts(new Date(), cfg.timezone);
+    const tomorrowP = localParts(new Date(Date.now() + 86400000), cfg.timezone);
+    const keyFor = (d, mo) => { let y = todayP.y; if (mo < todayP.mo - 6) y += 1; return `${y}-${pad(mo)}-${pad(d)}`; };
+    const clauses = text.split(/[،.!?\n]+|\b(?:بس|لكن|but|instead)\b/i)
+      .map(c => c.trim())
+      .filter(c => c && !/(?:ما\s*(?:بناسب|يناسب|بزبط|أقدر|بقدر)|مش\s*(?:مناسب|فاضي|ممكن)|غير\s*مناسب|لا\s*(?:يناسب|أقدر)|not\s+available|can'?t|busy)/i.test(c));
+    const dayKeys = [];
+    const dm = /(\d{1,2})\/(\d{1,2})|(بكرا|بكره|غداً|غدا|tomorrow)|(اليوم|today)/gi;
+    for (const c of clauses) {
+      let dmHit;
+      dm.lastIndex = 0;
+      while ((dmHit = dm.exec(c))) {
+        if (dmHit[1]) dayKeys.push(keyFor(+dmHit[1], +dmHit[2]));
+        else if (dmHit[3]) dayKeys.push(tomorrowP.dateKey);
+        else if (dmHit[4]) dayKeys.push(todayP.dateKey);
+      }
+    }
+    const uniqueDays = [...new Set(dayKeys)];
+    if (uniqueDays.length === 1) {
+      let onDay = offered.filter(k => k.startsWith(`${uniqueDays[0]} `));
+      if (!onDay.length) {
+        const targetWd = localParts(zoned(uniqueDays[0], 720, cfg.timezone), cfg.timezone).weekday;
+        onDay = offered.filter(k => {
+          const parsed = this.parseLocal(k);
+          return parsed && localParts(parsed, cfg.timezone).weekday === targetWd;
+        });
+      }
+      if (onDay.length === 1) return onDay[0];
+      if (onDay.length > 1) {
+        const morning = /(?:الصبح|صباحاً|صباحا|am\b)/i.test(clauses.join(' '));
+        const evening = /(?:العصر|المسا|مساءً|مساء|بالليل|pm\b)/i.test(clauses.join(' '));
+        if (morning !== evening) {
+          const narrowed = onDay.filter(k => (morning ? +k.slice(11, 13) < 12 : +k.slice(11, 13) >= 12));
+          if (narrowed.length === 1) return narrowed[0];
+        }
+      }
+    }
+    if (offered.length === 1 && /(تمام|اوكي|أوكي|ok|okay|yes|نعم|أكيد|اكيد|موافق|بناسبني|مناسب|ثبت|احجز|works|sounds good|perfect)/i.test(text)) return offered[0];
     return null;
   }
 

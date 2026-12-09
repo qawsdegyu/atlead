@@ -396,6 +396,7 @@ ${String(knowledge.groundingText() || '').slice(0, 2600)}`;
 - ممنوع كتابة أي مقدمة مثل Here is the JSON أو علامات \`\`\`json؛ أعد الكائن مباشرة.
 - say: مثل إنسان على التلفون: جملة قصيرة جداً (12 كلمة أو أقل) فيها سؤال واحد فقط. ممنوع تجمع سؤالين أو ثلاثة بنفس الرد. لا تكرر التحية ولا تعيد كلام العميل. بدون روابط أو رموز أو إيموجي أو تعداد.
 - للمواعيد: احتفظ بصيغة التاريخ والوقت الرقمية من أداة التقويم داخل say (مثل 10/12 الساعة 10:00) وسيقوم النظام بنطقها طبيعياً؛ أمّا باقي الأرقام الكبيرة فاكتبها بالعربية بوضوح.
+- بمجرد أن يختار العميل الموعد (سواء بالساعة، أو باليوم مثل "الأربعاء" إذا كان عليه وقت واحد متاح، أو بقوله "الأول/ثبته"): استدعِ book_engineer_meeting فوراً ولا تعِد عرض نفس الأوقات.
 - إذا طلب العميل حجز موعد أو استشارة مع المهندس أو البدء، وكانت بياناته الأساسية (النشاط والمشكلة وصاحب القرار) واضحة: استدعِ get_free_times فوراً في هذه الخطوة واقترح عليه وقتين أو ثلاثة متاحين؛ لا تنهِ المكالمة بـ end_call قبل عرض المواعيد ومحاولة تثبيت اختياره.
 - إذا سأل عن السعر: جملة واحدة قصيرة (السعر بيتحدد حسب احتياجك بعد استشارة مجانية مع المهندس) ثم سؤالك التالي.
 - tool: null أو "get_free_times" أو "book_engineer_meeting" أو "end_call".
@@ -429,6 +430,15 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
         used.push({ tool: 'get_free_times', args: {}, result });
         prompt += `\n\n[العميل طلب حجز موعد ولم تُعرض عليه المواعيد بعد. نتيجة get_free_times]: ${JSON.stringify(result)}\nلا تنهِ المكالمة الآن؛ اعرض عليه المواعيد المتاحة أو أخبره بالنتيجة في say.`;
         continue;
+      }
+      if (tool !== 'book_engineer_meeting' && tool !== 'end_call') {
+        const autoBookedMsg = await this.tryAutoConfirmSlot(token, used);
+        if (autoBookedMsg) {
+          offeredSlots = [];
+          offeredSlotText = '';
+          out = { say: autoBookedMsg, end: false };
+          break;
+        }
       }
       if (tool && tool !== 'end_call') {
         const start = tool === 'book_engineer_meeting' ? this.matchOffered(r.start, this.get(token).free_slots) : '';
@@ -555,11 +565,11 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
       15: 'الثالثة عصراً', 16: 'الرابعة عصراً', 17: 'الخامسة مساءً', 18: 'السادسة مساءً',
       19: 'السابعة مساءً', 20: 'الثامنة مساءً', 21: 'التاسعة مساءً', 22: 'العاشرة مساءً', 23: 'الحادية عشرة ليلاً'
     };
-    s = s.replace(/\b([012]?\d):00\b/g, (_, h) => {
+    s = s.replace(/(?:الساعة\s+)?\b([012]?\d):00\b/g, (_, h) => {
       const num = parseInt(h, 10);
       return hourNames[num] ? `الساعة ${hourNames[num]}` : `${h}:00`;
     });
-    s = s.replace(/\b([012]?\d):30\b/g, (_, h) => {
+    s = s.replace(/(?:الساعة\s+)?\b([012]?\d):30\b/g, (_, h) => {
       const num = parseInt(h, 10);
       return hourNames[num] ? `الساعة ${hourNames[num]} والنصف` : `${h}:30`;
     });
@@ -577,6 +587,8 @@ ${s.free_slots.map(x => `  • ${x.start} = ${lang === 'en' ? x.label_en : x.lab
   /** Text the phone can read aloud: no links, emoji or markdown. */
   speakable(text) {
     const raw = String(text || '')
+      .replace(/رابط\s*(?:ال)?اجتماع\s*:\s*https?:\/\/\S+/gi, 'رابط الاجتماع رح يوصلك بالشات.')
+      .replace(/Meeting\s*link\s*:\s*https?:\/\/\S+/gi, 'The meeting link will be sent in chat.')
       .replace(/https?:\/\/\S+/g, '')
       .replace(/[*_#`>|]/g, '')
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
@@ -1043,15 +1055,55 @@ customer_name, company_name, job_title, location, business_type, team_size, mont
     return { qualified, analysis };
   }
 
+  async tryAutoConfirmSlot(token, used) {
+    const cur = this.get(token);
+    if (!cur || cur.appointment || !Array.isArray(cur.free_slots) || !cur.free_slots.length) return null;
+    const cal = require('./calendarService');
+    const picked = this.findConfirmedOfferedSlot(cur, cal);
+    if (!picked) return null;
+    const bookedRes = await this.tool(token, 'book_engineer_meeting', { start: picked });
+    used.push({ tool: 'book_engineer_meeting', args: { start: picked }, result: bookedRes });
+    return bookedRes?.booked && bookedRes?.message ? this.speakable(bookedRes.message) : null;
+  }
+
+  findConfirmedOfferedSlot(session, cal) {
+    const transcript = session?.transcript || [];
+    const freeSlots = Array.isArray(session?.free_slots) ? session.free_slots : [];
+    if (!freeSlots.length) return null;
+    for (let i = transcript.length - 1; i >= 0; i--) {
+      const line = transcript[i];
+      if (line.role !== 'assistant') continue;
+      const offered = line.offered_slots?.length ? line.offered_slots : cal.offeredIn(line.text);
+      if (!offered.length) continue;
+      const customerReplies = transcript.slice(i + 1).filter(item => item.role === 'customer');
+      if (!customerReplies.length) return null;
+      const offerText = line.offered_slot_text || line.text;
+      const direct = cal.choiceFrom(customerReplies.at(-1).text, offerText);
+      if (direct && freeSlots.some(slot => slot.start === direct)) return direct;
+      if (customerReplies.length >= 2) {
+        const joined = customerReplies.slice(-2).map(x => x.text).join(' ');
+        const combined = cal.choiceFrom(joined, offerText);
+        if (combined && freeSlots.some(slot => slot.start === combined)) return combined;
+      }
+      return null;
+    }
+    return null;
+  }
+
   customerConfirmedOfferedSlot(session, start, cal) {
     const transcript = session?.transcript || [];
     if (!(session?.free_slots || []).some(slot => slot.start === start)) return false;
     for (let i = transcript.length - 1; i >= 0; i--) {
       const line = transcript[i];
       if (line.role !== 'assistant' || !(line.offered_slots?.includes(start) || cal.offeredIn(line.text).includes(start))) continue;
-      const customerReply = transcript.slice(i + 1).filter(item => item.role === 'customer').at(-1);
-      if (!customerReply) return false;
-      return cal.choiceFrom(customerReply.text, line.offered_slot_text || line.text) === start;
+      const customerReplies = transcript.slice(i + 1).filter(item => item.role === 'customer');
+      if (!customerReplies.length) return false;
+      const offerText = line.offered_slot_text || line.text;
+      if (cal.choiceFrom(customerReplies.at(-1).text, offerText) === start) return true;
+      if (customerReplies.length >= 2) {
+        return cal.choiceFrom(customerReplies.slice(-2).map(x => x.text).join(' '), offerText) === start;
+      }
+      return false;
     }
     return false;
   }

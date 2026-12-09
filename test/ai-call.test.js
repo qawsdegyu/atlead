@@ -683,6 +683,65 @@ test('fastVoice routes to instant non-reasoning model, handles reply_text alias,
   storage.updateSettings({ ai: { openai_api_key: 'sk-openai-secret' } }, { skipDbSync: true });
 });
 
+test('selecting an offered appointment by weekday/date only books uniquely without looping, while negated days are ignored', async () => {
+  storage.updateSettings({ ai: { openai_api_key: '' } }, { skipDbSync: true });
+  const conv = newConv('رامي');
+  const s = callService.createSession(conv);
+  await http(app.base, `/api/call/${s.token}/start`, { method: 'POST' });
+
+  const slots = await cal.suggestions(6);
+  // Pick 3 slots on 3 distinct calendar dates
+  const byDay = [];
+  for (const d of slots) {
+    const k = callService.localKey(d, cal);
+    if (!byDay.some(x => x.slice(0, 10) === k.slice(0, 10))) byDay.push(k);
+    if (byDay.length === 3) break;
+  }
+  assert.equal(byDay.length, 3);
+  const arWeekdays = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const dayLabel = (k) => {
+    const dt = cal.parseLocal(k);
+    const wd = new Date(dt).toLocaleString('en-US', { timeZone: cal.getConfig().timezone, weekday: 'short' });
+    const wdIdx = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(wd);
+    return `${arWeekdays[wdIdx]} ${Number(k.slice(8, 10))}/${Number(k.slice(5, 7))} الساعة ${k.slice(11)}`;
+  };
+  const wdWord = (k) => dayLabel(k).split(' ')[0];
+  const offerPrompt = `${dayLabel(byDay[0])}، ${dayLabel(byDay[1])}، أو ${dayLabel(byDay[2])}، أي وقت يناسبك بالضبط؟`;
+
+  // phoneticArabic should not duplicate "الساعة الساعة"
+  assert.doesNotMatch(callService.speakable(offerPrompt), /الساعة\s+الساعة/);
+
+  // Negated weekday selection must NOT pick the rejected day
+  assert.equal(cal.choiceFrom(`${wdWord(byDay[0])} ما بناسبني`, offerPrompt), null);
+  assert.equal(cal.choiceFrom(`${wdWord(byDay[0])} ما بناسبني، بدي ${wdWord(byDay[1])}`, offerPrompt), byDay[1]);
+
+  // Seed offered slots in session and test voice turn where AI forgets to call book_engineer_meeting and loops
+  const cur = callService.get(s.token);
+  cur.free_times_checked_at = new Date().toISOString();
+  cur.free_slots = byDay.map(start => ({ start, label_ar: dayLabel(start), label_en: start }));
+  callService.save(cur);
+  callService.addTranscript(s.token, [{
+    role: 'assistant',
+    text: callService.speakable(offerPrompt),
+    offered_slots: byDay,
+    offered_slot_text: offerPrompt
+  }]);
+
+  // Even if LLM repeats the same question (tool: null) when caller says "يوم <weekday> بدي إياه، ثبت لي إياه", server books automatically
+  answers = [{ say: offerPrompt, tool: null }];
+  const res = await http(app.base, `/api/call/${s.token}/turn`, {
+    method: 'POST',
+    json: { text: `يوم ${wdWord(byDay[0])} بدي إياه، ثبت لي إياه` }
+  });
+  assert.equal(res.status, 200);
+  assert.match(res.body.say, /تم تأكيد موعد/);
+  assert.doesNotMatch(res.body.say, /http|رابط الاجتماع:/);
+  assert.equal(storage.getConversationById(conv.id).appointment_link, 'https://meet.google.com/eng-meet');
+
+  storage.updateSettings({ ai: { openai_api_key: 'sk-openai-secret' } }, { skipDbSync: true });
+});
+
+
 
 
 

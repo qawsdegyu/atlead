@@ -173,6 +173,10 @@ class CrmService {
       follow_up_count: conv.follow_up_count || 0,
       last_follow_up_at: conv.last_follow_up_at || null,
       next_follow_up_at: conv.next_follow_up_at || null,
+      approval_status: conv.approval_status || (isHandoff ? 'pending' : 'none'),
+      approval_action: conv.approval_action || conv.handoff_reason || '',
+      approval_by: conv.approval_by || '',
+      approval_at: conv.approval_at || null,
       consultation_requested: !!(conv.consultation_requested || conv.consultation_booked),
       demo_requested: !!conv.demo_requested,
       notes: conv.notes || '',
@@ -229,7 +233,10 @@ class CrmService {
       lead_stage: 'handed_off',
       purchase_status: ['won', 'lost'].includes(conv.purchase_status) ? conv.purchase_status : 'pending_human',
       handoff_at: conv.handoff_at || new Date().toISOString(),
-      handoff_reason: reason || conv.handoff_reason || 'تحويل للموظف'
+      handoff_reason: reason || conv.handoff_reason || 'تحويل للموظف',
+      approval_status: (conv.approval_status && conv.approval_status !== 'none') ? conv.approval_status : 'pending',
+      approval_action: reason || conv.approval_action || conv.handoff_reason || 'تحويل للموظف',
+      approval_requested_at: conv.approval_requested_at || new Date().toISOString()
     });
     await supabaseService.saveConversation(conv);
 
@@ -251,6 +258,66 @@ class CrmService {
     }
     console.log(`[CRM] Conversation ${conv.id} handed off to human (${reason}). ${keepBotUntilHuman ? 'Bot keeps answering until a rep replies.' : 'Bot is now silent for this customer.'}`);
     return { conv, lead };
+  }
+
+  /**
+   * Explicit Human-in-the-Loop approval gate for deals, handoffs, and consultations.
+   * Approving confirms the handoff/deal & pauses the bot; rejecting resumes AI nurturing.
+   */
+  async resolveApproval(convId, { decision, actor = 'الموظف البشري', notes = '', markWon = false } = {}) {
+    if (!['approved', 'rejected'].includes(decision)) {
+      throw new Error('قرار الموافقة غير صالح (استخدم approved أو rejected)');
+    }
+    let conv = storageService.getConversationById(convId);
+    if (!conv) return null;
+    const now = new Date().toISOString();
+    const existingLead = storageService.getLeads().find(l => l.conversation_id === conv.id);
+
+    if (decision === 'approved') {
+      if (!getTeam().some(member => member.id === String(conv.assigned_to_id || ''))) {
+        this.assignRep(conv.id);
+        conv = storageService.getConversationById(conv.id) || conv;
+      }
+      const nextPurchase = markWon ? 'won' : (conv.purchase_status === 'won' ? 'won' : 'pending_human');
+      conv = storageService.saveConversation({
+        id: conv.id,
+        approval_status: 'approved',
+        approval_by: String(actor || 'الموظف البشري').slice(0, 120),
+        approval_at: now,
+        is_bot_active: false,
+        pause_reason: 'approved_handoff',
+        handoff_at: conv.handoff_at || now,
+        lead_stage: 'handed_off',
+        purchase_status: nextPurchase,
+        ...(notes ? { notes: String(notes).slice(0, 1000) } : {})
+      });
+    } else {
+      conv = storageService.saveConversation({
+        id: conv.id,
+        approval_status: 'rejected',
+        approval_by: String(actor || 'الموظف البشري').slice(0, 120),
+        approval_at: now,
+        is_bot_active: true,
+        pause_reason: null,
+        bot_paused_until: null,
+        handoff_at: null,
+        lead_stage: 'discovery',
+        purchase_status: 'not_purchased',
+        ...(notes ? { notes: String(notes).slice(0, 1000) } : {})
+      });
+    }
+
+    await supabaseService.saveConversation(conv);
+    // Avoid keeping old 'won' status if explicitly rejected by human gate
+    if (decision === 'rejected' && existingLead) {
+      storageService.saveLead({ id: existingLead.id, purchase_status: 'not_purchased', deal_status: 'in_progress' });
+    }
+    const lead = await this.upsertLead(conv);
+    const sync = String(conv.channel).startsWith('simulator')
+      ? { success: false, skipped: true }
+      : await googleSheetsService.syncLead({ ...lead, _manual: true });
+    console.log(`[CRM] Human approval gate for ${conv.id}: ${decision} by ${conv.approval_by}`);
+    return { conversation: conv, lead, sync, decision };
   }
 
   // Move a customer to another rep and email the new rep the full details.

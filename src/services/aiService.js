@@ -440,11 +440,130 @@ class AiService {
     };
   }
 
+  buildAgentTrace({ steps = [], tools_used = [], outcome = 'completed', mode = 'autonomous_loop', approval_required = false } = {}) {
+    return {
+      mode,
+      steps,
+      tools_used: [...new Set(tools_used.filter(Boolean))],
+      outcome,
+      approval_required: Boolean(approval_required),
+      timestamp: new Date().toISOString()
+    };
+  }
+
+  /**
+   * Executes one real tool requested by the autonomous agent loop.
+   * Uses only live workspace services (knowledge, CRM memory, voice calls, calendar)
+   * and returns grounded structured results so the next reasoning step can decide what to do.
+   */
+  async executeAgentTool(toolName, args = {}, conversation = {}, lang = 'ar') {
+    const callService = require('./callService');
+    const supabaseService = require('./supabaseService');
+    switch (toolName) {
+      case 'search_knowledge': {
+        const query = String(args.query || conversation?.identified_problem || '').trim();
+        const faqMatch = query ? knowledgeService.findFaqAnswer(query) : null;
+        const docs = knowledgeService.getRuntimeDocuments() || [];
+        const docSnippets = docs.slice(0, 3).map(d => ({
+          title: d.title,
+          excerpt: String(d.text || d.content || '').slice(0, 450)
+        }));
+        return {
+          ok: true,
+          summary: faqMatch ? `Matched FAQ (${faqMatch.q.slice(0, 50)})` : `Searched ${docs.length} knowledge docs`,
+          data: { faq_match: faqMatch ? { q: faqMatch.q, a: faqMatch.a } : null, documents: docSnippets }
+        };
+      }
+      case 'get_customer_profile': {
+        const enriched = customerMemoryService.enrichConversation(conversation || {});
+        return {
+          ok: true,
+          summary: `Loaded profile (${enriched.classification || 'Cold'}, stage=${enriched.lead_stage || 'new'})`,
+          data: {
+            channel: enriched.channel || null,
+            customer_name: this.realName(enriched.customer_name) || null,
+            business_type: enriched.business_type || null,
+            identified_problem: enriched.identified_problem || null,
+            proposed_solution: enriched.proposed_solution || null,
+            lead_stage: enriched.lead_stage || 'new',
+            interest_score: Number(enriched.interest_score) || 0,
+            ai_call_status: enriched.ai_call_status || null,
+            ai_call_qualified: enriched.ai_call_qualified === true,
+            supabase_connected: supabaseService.isEnabled()
+          }
+        };
+      }
+      case 'check_calendar_slots': {
+        const callQualified = conversation?.ai_call_status === 'completed' && conversation?.ai_call_qualified === true;
+        if (!callQualified) {
+          return {
+            ok: false,
+            summary: 'Blocked: voice qualification required first',
+            data: { blocked: true, reason: 'voice_qualification_required' }
+          };
+        }
+        const slots = await calendarService.suggestions(3, null, calendarService.mockFor(conversation)).catch(() => []);
+        return {
+          ok: true,
+          summary: `Found ${slots.length} available calendar slots`,
+          data: {
+            calendar_active: calendarService.isActive(),
+            slots: slots.map(d => ({ start: d.toISOString ? d.toISOString() : d, label: calendarService.label(d, lang) }))
+          }
+        };
+      }
+      case 'create_voice_call': {
+        if (!conversation?.id || !callService.isActive()) {
+          return {
+            ok: false,
+            summary: 'Voice qualification call inactive',
+            data: { ok: false, reason: 'voice_call_inactive' }
+          };
+        }
+        const session = callService.createSession(conversation);
+        const url = callService.publicUrl(session.token);
+        return {
+          ok: true,
+          session,
+          summary: `Created signed voice call session (${session.token.slice(0, 8)}...)`,
+          data: { ok: true, token: session.token, url }
+        };
+      }
+      case 'request_human_approval': {
+        return {
+          ok: true,
+          summary: `Queued human approval (${String(args.action || 'handoff_to_sales')})`,
+          data: {
+            approval_required: true,
+            action: String(args.action || 'handoff_to_sales'),
+            reason: String(args.reason || 'customer_ready')
+          }
+        };
+      }
+      default:
+        return {
+          ok: false,
+          summary: `Unknown tool: ${toolName}`,
+          data: { error: `Unknown tool "${toolName}"` }
+        };
+    }
+  }
+
   async generateReply(conversation, incomingMessage) {
     conversation = customerMemoryService.enrichConversation(conversation || {});
+    const agentTraceSteps = [];
+    const toolsUsed = [];
     // Warm workers can outlive the admin's save request, so periodically refresh
     // the shared Supabase source without requiring a server restart or redeploy.
     await knowledgeService.refreshIfStale().catch(() => {});
+    toolsUsed.push('crm_memory_read');
+    agentTraceSteps.push({
+      step: 1,
+      action: 'load_context',
+      tool: 'crm_memory_read',
+      ok: true,
+      summary: `Channel=${conversation.channel || 'unknown'}, stage=${conversation.lead_stage || 'new'}`
+    });
     // A voice note we couldn't transcribe is never treated as a normal question
     // (that used to trigger a generic welcome). Alone → honest retry request;
     // mixed with text → the AI sees a clear note instead of a raw marker.
@@ -461,7 +580,8 @@ class AiService {
         handoff_triggered: false,
         customer_name: null,
         customer_phone: null,
-        source: 'voice_transcription_failed'
+        source: 'voice_transcription_failed',
+        agent_trace: this.buildAgentTrace({ steps: agentTraceSteps, tools_used: toolsUsed, mode: 'guardrail', outcome: 'voice_retry_requested' })
       };
     }
     if (voiceFailed) incomingMessage = `${incomingMessage}
@@ -483,19 +603,26 @@ class AiService {
         requested_time: null,
         consultation_requested: false,
         demo_requested: false,
-        source: 'contextual_deferral'
+        source: 'contextual_deferral',
+        agent_trace: this.buildAgentTrace({ steps: agentTraceSteps, tools_used: toolsUsed, mode: 'guardrail', outcome: 'customer_deferred' })
       };
     }
     if (voiceQualificationRefusalIntent(conversation, incomingMessage)) {
-      return this.qualificationRefusalResult(conversation, incomingMessage);
+      const declined = this.qualificationRefusalResult(conversation, incomingMessage);
+      declined.agent_trace = this.buildAgentTrace({ steps: agentTraceSteps, tools_used: toolsUsed, mode: 'guardrail', outcome: 'voice_qualification_declined' });
+      return declined;
     }
     const approvedFaq = this.approvedFaqResult(conversation, incomingMessage);
     if (approvedFaq) {
+      toolsUsed.push('search_knowledge');
+      agentTraceSteps.push({ step: 2, action: 'tool_result', tool: 'search_knowledge', ok: true, summary: 'Matched official FAQ entry' });
       approvedFaq.reply_text = customerMemoryService.removeAnsweredQuestions(approvedFaq.reply_text, conversation);
+      approvedFaq.agent_trace = this.buildAgentTrace({ steps: agentTraceSteps, tools_used: toolsUsed, mode: 'knowledge_shortcut', outcome: 'faq_answered' });
       return approvedFaq;
     }
     if (this.isCompanyAgeQuestion(incomingMessage) && !this.hasVerifiedCompanyFoundation()) {
       const lang = this.detectLanguage(incomingMessage);
+      toolsUsed.push('grounding_guard');
       return {
         reply_text: lang === 'en'
           ? 'I don’t have a verified founding date for atlead in the approved information, so I don’t want to guess. The team can confirm it.'
@@ -506,7 +633,8 @@ class AiService {
         classification: conversation.classification || 'Warm',
         buying_probability: Number(conversation.interest_score) || 35,
         handoff_triggered: false,
-        source: 'knowledge_unknown_fact'
+        source: 'knowledge_unknown_fact',
+        agent_trace: this.buildAgentTrace({ steps: agentTraceSteps, tools_used: toolsUsed, mode: 'guardrail', outcome: 'unknown_fact_blocked' })
       };
     }
     const systemPrompt = knowledgeService.getSystemPrompt();
@@ -588,15 +716,63 @@ ${callBlock}${calendarBlock}${!calendarBlock && (!conversation.id || callQualifi
 - إذا طلب العميل استشارة أو اجتماع أو موعد: رحّب بطلبه واسأله سؤالاً واحداً: أي يوم ووقت بناسبه؟ وضع "scheduling": true (بدون تحويل للموظف بعد).
 - لما يحدد يوم أو وقت: ضع "requested_time": "اليوم والوقت كما قاله العميل" — النظام يسجّل الطلب ويبلّغ الفريق ليأكد الموعد معه. لا تقل إن الموعد تأكد.
 ` : ''}
-أعد النتيجة بصيغة JSON حصراً.
+أدوات الوكيل (اختياري عند الحاجة لخطوة تحقق أو حجز قبل الرد النهائي):
+إذا احتجت أداة قبل إعطاء ردك النهائي يمكنك إرجاع:
+{"tool_call":{"name":"search_knowledge|get_customer_profile|check_calendar_slots|create_voice_call|request_human_approval","args":{}},"thought":"سبب قصير"}
+وإلا أعد النتيجة النهائية بصيغة JSON حصراً.
 ${lang === 'en' ? `
 IMPORTANT: The customer's last message is in ENGLISH. Write "reply_text" entirely in English (professional, friendly). Do not use Arabic in reply_text.` : ''}
 `;
 
-    // AI agent: answers from the company files (in the system prompt), with failover across keys.
+    // Autonomous multi-step AI agent loop: answers from official knowledge and calls live tools when needed.
     try {
-      const { text } = await this.chatWithFailover(systemPrompt, history, userPrompt, { json: true });
-      let result = this.cleanAndParseJson(text, { fallbackReply: lang === 'en' ? this.safeAnswer('unknown', 'en', conversation) : this.safeAnswer('unknown', 'ar', conversation) });
+      const fallbackReplyText = lang === 'en' ? this.safeAnswer('unknown', 'en', conversation) : this.safeAnswer('unknown', 'ar', conversation);
+      let workingPrompt = userPrompt;
+      let result = null;
+      let toolCreatedCall = null;
+      const MAX_AGENT_STEPS = 4;
+
+      for (let step = 0; step < MAX_AGENT_STEPS; step++) {
+        const { text, provider } = await this.chatWithFailover(systemPrompt, history, workingPrompt, { json: true });
+        const parsed = this.cleanAndParseJson(text, { fallbackReply: fallbackReplyText });
+        const providerLabel = provider?.label ? `${provider.label} (${provider.model})` : null;
+
+        if (parsed.tool_call && parsed.tool_call.name && step < MAX_AGENT_STEPS - 1) {
+          const toolName = String(parsed.tool_call.name).trim();
+          const toolArgs = parsed.tool_call.args && typeof parsed.tool_call.args === 'object' ? parsed.tool_call.args : {};
+          agentTraceSteps.push({
+            step: agentTraceSteps.length + 1,
+            action: 'tool_call',
+            tool: toolName,
+            thought: parsed.thought || null,
+            provider: providerLabel
+          });
+          const toolOut = await this.executeAgentTool(toolName, toolArgs, conversation, lang);
+          toolsUsed.push(toolName);
+          if (toolName === 'create_voice_call' && toolOut.session) toolCreatedCall = toolOut.session;
+          agentTraceSteps.push({
+            step: agentTraceSteps.length + 1,
+            action: 'tool_result',
+            tool: toolName,
+            ok: toolOut.ok !== false,
+            summary: toolOut.summary || ''
+          });
+          workingPrompt = `${workingPrompt}\n\n[Tool Execution Result — "${toolName}"]\n${JSON.stringify(toolOut.data || toolOut)}\nتابع الآن بناءً على نتيجة الأداة؛ نفّذ أداة أخرى عبر tool_call أو أعد الرد النهائي بصيغة JSON.`;
+          continue;
+        }
+
+        result = parsed;
+        agentTraceSteps.push({
+          step: agentTraceSteps.length + 1,
+          action: 'reason_and_draft',
+          tool: 'llm_reasoning',
+          ok: true,
+          provider: providerLabel,
+          summary: `stage=${result.lead_stage || 'discovery'}, prob=${Number(result.buying_probability) || 0}%`
+        });
+        break;
+      }
+      if (!result) result = this.cleanAndParseJson('', { fallbackReply: fallbackReplyText });
       // Language guard: an English message must get an English reply. One strict retry.
       if (lang === 'en' && /[؀-ۿ]/.test(result.reply_text || '')) {
         try {
@@ -700,8 +876,12 @@ Your previous answer was in Arabic. The customer writes in English — return th
 
       // The voice call link (a private page on this site).
       if (callOn && !callQualified && result.offer_ai_call) {
-        const session = callService.createSession(conversation);
+        const session = toolCreatedCall || callService.createSession(conversation);
         const link = callService.publicUrl(session.token);
+        if (!toolsUsed.includes('create_voice_call')) {
+          toolsUsed.push('create_voice_call');
+          agentTraceSteps.push({ step: agentTraceSteps.length + 1, action: 'external_tool', tool: 'create_voice_call', ok: true, summary: `Issued call link (${session.token.slice(0, 8)}...)` });
+        }
         if (!result.reply_text || /(مهند|الموظف|المهندس|فريقنا)\s*رح\s*يتواصل/i.test(result.reply_text) || (botAskedForCall && customerAgreed)) {
           result.reply_text = lang === 'en'
             ? 'Glad to help. Please complete this quick voice qualification first; if qualified, I will show available times, and your appointment is confirmed only after you choose a slot and booking succeeds:'
@@ -775,6 +955,14 @@ Your previous answer was in Arabic. The customer writes in English — return th
       // The customer confirmed a time: book it for real (re-checked against the calendar).
       if (calendarBlock && result.book_start) {
         const booking = await calendarService.book({ start: result.book_start, conv: conversation, lang });
+        toolsUsed.push('book_calendar_meeting');
+        agentTraceSteps.push({
+          step: agentTraceSteps.length + 1,
+          action: 'external_tool',
+          tool: 'book_calendar_meeting',
+          ok: Boolean(booking.ok),
+          summary: booking.ok ? `Booked slot ${result.book_start}` : 'Calendar slot conflict'
+        });
         result.reply_text = booking.reply;
         if (booking.ok) {
           result.appointment = booking.appointment;
@@ -784,16 +972,51 @@ Your previous answer was in Arabic. The customer writes in English — return th
           result.scheduling = true;
         }
       }
+      if (result.handoff_triggered) {
+        toolsUsed.push('request_human_approval');
+        agentTraceSteps.push({ step: agentTraceSteps.length + 1, action: 'approval_gate', tool: 'request_human_approval', ok: true, summary: 'Queued for human sales approval' });
+      }
       result.reply_text = customerMemoryService.removeAnsweredQuestions(result.reply_text, conversation);
-      return { ...result, source: 'ai' };
+      return {
+        ...result,
+        source: 'ai',
+        agent_trace: this.buildAgentTrace({
+          steps: agentTraceSteps,
+          tools_used: toolsUsed,
+          outcome: result.handoff_triggered ? 'pending_human_approval' : 'reply_sent',
+          approval_required: Boolean(result.handoff_triggered)
+        })
+      };
     } catch (err) {
       if (err.message !== 'NO_AI_KEY') console.error('[AI] All providers failed — using the knowledge-file fallback.');
     }
 
     // Last resort (no working AI key): approved answers from the company files, never repeated.
     const fallback = this.ruleBasedReply(conversation, incomingMessage);
+    toolsUsed.push('search_knowledge');
+    agentTraceSteps.push({
+      step: agentTraceSteps.length + 1,
+      action: 'fallback_knowledge_engine',
+      tool: 'search_knowledge',
+      ok: true,
+      summary: `stage=${fallback.lead_stage || 'discovery'}, prob=${Number(fallback.buying_probability) || 0}%`
+    });
+    if (fallback.handoff_triggered) {
+      toolsUsed.push('request_human_approval');
+      agentTraceSteps.push({ step: agentTraceSteps.length + 1, action: 'approval_gate', tool: 'request_human_approval', ok: true, summary: 'Queued for human sales approval' });
+    }
     fallback.reply_text = customerMemoryService.removeAnsweredQuestions(fallback.reply_text, conversation);
-    return { ...fallback, source: 'fallback' };
+    return {
+      ...fallback,
+      source: 'fallback',
+      agent_trace: this.buildAgentTrace({
+        steps: agentTraceSteps,
+        tools_used: toolsUsed,
+        mode: 'knowledge_fallback',
+        outcome: fallback.handoff_triggered ? 'pending_human_approval' : 'reply_sent',
+        approval_required: Boolean(fallback.handoff_triggered)
+      })
+    };
   }
 
   /**
@@ -889,7 +1112,16 @@ Your previous answer was in Arabic. The customer writes in English — return th
         scheduling,
         offer_ai_call: offerAiCall,
         requested_time: asText(parsed?.requested_time)?.slice(0, 120) || null,
-        book_start: asText(parsed?.book_start)
+        book_start: asText(parsed?.book_start),
+        ...(parsed?.tool_call && typeof parsed.tool_call === 'object' && parsed.tool_call.name
+          ? {
+              tool_call: {
+                name: String(parsed.tool_call.name).trim().slice(0, 64),
+                args: parsed.tool_call.args && typeof parsed.tool_call.args === 'object' ? parsed.tool_call.args : {}
+              },
+              thought: asText(parsed?.thought)
+            }
+          : {})
       };
     };
     try {

@@ -466,7 +466,8 @@ class ReplyEngine {
           reply_to_id: quoteReplies ? quoted.id : null,
           reply_to_content: quoteReplies ? quoted.content : null,
           reply_to_sender: quoteReplies ? 'customer' : null,
-          delivery_status: sendResult.ok ? 'sent' : (sendResult.simulated ? 'simulated' : 'failed')
+          delivery_status: sendResult.ok ? 'sent' : (sendResult.simulated ? 'simulated' : 'failed'),
+          agent_trace: aiResult.agent_trace || null
         });
         supabaseService.saveMessage(botMsg, conv.id).catch(() => {});
         state.queuedMessageIds = (state.queuedMessageIds || []).filter(id => !unansweredIds.has(id));
@@ -540,6 +541,7 @@ class ReplyEngine {
     if (aiResult.consultation_requested) patch.consultation_requested = true;
     if (aiResult.demo_requested) patch.demo_requested = true;
     if (aiResult.ai_call_offered && !conv.ai_call_status) patch.ai_call_status = 'offered';
+    if (aiResult.agent_trace) patch.last_agent_trace = aiResult.agent_trace;
     // Consultation booked in Google Calendar.
     if (aiResult.appointment) Object.assign(patch, aiResult.appointment, { consultation_booked: true, consultation_requested: true });
     if (aiResult.requested_time && !aiResult.appointment) Object.assign(patch, { requested_meeting_time: aiResult.requested_time, consultation_requested: true });

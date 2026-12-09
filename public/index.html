@@ -191,6 +191,9 @@
               <div class="chat-list-title-row">
                 <span class="chat-list-title">Conversations</span>
                 <span class="chat-list-count no-i18n" id="conv-list-count">0</span>
+                <button type="button" class="btn btn-primary btn-xs sim-launch-btn" id="btn-open-simulator" title="Test the live AI agent">
+                  <i class="fa-solid fa-flask"></i> <span>Test Bot</span>
+                </button>
               </div>
               <div class="search-input-wrap">
                 <i class="fa-solid fa-search"></i>
@@ -273,6 +276,17 @@
               </div>
               <div id="handoff-alert-box" class="handoff-alert" style="display: none;">
                 <i class="fa-solid fa-bell"></i> The customer reached the deal stage; the bot stopped automatically until a human agent takes over.
+              </div>
+              <div id="human-approval-card" class="approval-card" style="display: none;">
+                <div class="approval-head">
+                  <i class="fa-solid fa-shield-halved"></i>
+                  <span id="human-approval-title">Human approval gate</span>
+                </div>
+                <p id="human-approval-desc" class="approval-desc"></p>
+                <div id="human-approval-actions" class="approval-actions">
+                  <button type="button" class="btn btn-success btn-sm" id="btn-approve-handoff"><i class="fa-solid fa-check"></i> <span>Approve</span></button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-reject-handoff"><i class="fa-solid fa-rotate-left"></i> <span>Reject &amp; resume</span></button>
+                </div>
               </div>
             </div>
 
@@ -1559,6 +1573,61 @@
         <button class="btn btn-primary" onclick="navigator.clipboard.writeText(document.getElementById('sql-schema-code-box').value); showToast(window.atleadI18n?.lang === 'ar' ? 'تم نسخ استعلام SQL!' : 'SQL query copied!', 'success');">
           <i class="fa-solid fa-copy"></i> Copy SQL
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Live Agent Simulator & Judge Lab -->
+  <div id="modal-simulator" class="modal-backdrop">
+    <div class="glass-card modal-dialog sim-modal-dialog">
+      <div class="sim-modal-head">
+        <div>
+          <h3 style="font-size: 16px; color: var(--text-primary); margin: 0;"><i class="fa-solid fa-flask" style="color: var(--primary); margin-inline-end: 6px;"></i> <span>Live Agent Simulator</span></h3>
+          <small style="color: var(--text-muted); font-size: 12px;">Test live AI responses, voice qualification links, agent tool trace, and human approval</small>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-sim-reset"><i class="fa-solid fa-rotate"></i> <span>New chat</span></button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-sim-close">✕ Close</button>
+        </div>
+      </div>
+
+      <div class="sim-presets">
+        <button type="button" class="sim-preset-btn no-i18n" data-prompt="مرحباً، عندي مطعم وفي استفسارات كتير على الواتساب وما بلحق أرد">Turn 1: مطعم واستفسارات</button>
+        <button type="button" class="sim-preset-btn no-i18n" data-prompt="بيوصلنا باليوم حوالي ٤٠ رسالة، بدي أنظمهم وأحجز موعد مع المهندس">Turn 2: طلب حجز موعد</button>
+        <button type="button" class="sim-preset-btn no-i18n" data-prompt="كم سعر الاشتراك الشهري بالدولار؟">Guardrail: سؤال سعر غير موثق</button>
+        <button type="button" class="sim-preset-btn no-i18n" data-prompt="Hi, we run a real estate office. How can atlead help us qualify leads?">EN: B2B Real Estate</button>
+        <button type="button" class="sim-preset-btn no-i18n" data-prompt="بدي احكي مع موظف مبيعات حقيقي">Approval Gate: طلب تحويل لموظف</button>
+      </div>
+
+      <div class="sim-body">
+        <div class="sim-chat-col">
+          <div id="sim-messages" class="sim-messages">
+            <div class="sim-empty">Choose a scenario above or type any new customer message below to watch the agent act step-by-step.</div>
+          </div>
+          <form id="sim-form" class="sim-input-row">
+            <input type="text" id="sim-input" class="chat-input" placeholder="Type any test customer message..." autocomplete="off">
+            <button type="submit" class="btn btn-primary btn-sm" id="btn-sim-send"><i class="fa-solid fa-paper-plane"></i> <span>Send</span></button>
+          </form>
+        </div>
+        <aside class="sim-trace-col">
+          <div class="sim-panel-title"><i class="fa-solid fa-diagram-project"></i> <span>Agent state &amp; tools</span></div>
+          <div class="sim-meta-grid">
+            <div><small>Stage</small><strong id="sim-meta-stage" class="no-i18n">new</strong></div>
+            <div><small>Score</small><strong id="sim-meta-prob" class="no-i18n">-</strong></div>
+            <div><small>Class</small><strong id="sim-meta-class" class="no-i18n">-</strong></div>
+          </div>
+          <div id="sim-approval-box" class="approval-card" style="display: none; margin-top: 10px;">
+            <div class="approval-head"><i class="fa-solid fa-shield-halved"></i> <span>Human approval gate</span></div>
+            <p id="sim-approval-desc" class="approval-desc"></p>
+            <div id="sim-approval-actions" class="approval-actions">
+              <button type="button" class="btn btn-success btn-xs" id="btn-sim-approve"><i class="fa-solid fa-check"></i> <span>Approve</span></button>
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-sim-reject"><i class="fa-solid fa-rotate-left"></i> <span>Reject</span></button>
+            </div>
+          </div>
+          <div id="sim-trace-list" class="sim-trace-list">
+            <span style="color: var(--text-muted); font-size: 12px;">No agent steps executed yet.</span>
+          </div>
+        </aside>
       </div>
     </div>
   </div>

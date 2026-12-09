@@ -378,6 +378,7 @@ function selectConversation(id, { open = false } = {}) {
         ? `<i class="fa-solid fa-pause"></i> ${escapeHtml(tr('The bot was paused manually for this customer.', 'تم إيقاف البوت يدوياً لهذا العميل.'))}`
         : `<i class="fa-solid fa-bell"></i> ${escapeHtml(tr('The customer reached the buying stage and was handed to staff; the bot will not reply.', 'وصل العميل إلى مرحلة الشراء وحُوّل إلى الموظف، ولن يرد عليه البوت.'))}${conv.assigned_to_name ? `<br>${escapeHtml(tr('Assigned agent:', 'الموظف المسؤول:'))} <b class="no-i18n">${escapeHtml(conv.assigned_to_name)}</b>` : ''}${conv.handoff_reason ? `<br>${escapeHtml(tr('Reason:', 'السبب:'))} <span class="no-i18n">${escapeHtml(conv.handoff_reason)}</span>` : ''}`;
   }
+  renderApprovalCard(conv);
 
   document.getElementById('side-lead-stage').classList.add('no-i18n');
   document.getElementById('side-lead-stage').textContent = conv.lead_stage || 'new';
@@ -413,6 +414,78 @@ function selectConversation(id, { open = false } = {}) {
   renderMessages(conv.messages || []);
 }
 
+function formatSafeLinks(text) {
+  return escapeHtml(String(text || '')).replace(/(https?:\/\/[^\s<]+|\/call\/[A-Za-z0-9_-]+)/g, url =>
+    `<a href="${url}" target="_blank" rel="noopener" style="color: var(--primary); text-decoration: underline;">${url}</a>`
+  );
+}
+
+function renderAgentTraceHtml(trace) {
+  if (!trace || !Array.isArray(trace.steps) || !trace.steps.length) return '';
+  const tools = Array.isArray(trace.tools_used) && trace.tools_used.length ? trace.tools_used.join(', ') : '-';
+  const items = trace.steps.map(s =>
+    `<li><code>${escapeHtml(s.tool || s.action || 'step')}</code> ${escapeHtml(s.summary || s.thought || '')}</li>`
+  ).join('');
+  return `<details class="msg-trace no-i18n"><summary>${escapeHtml(tr('Agent trace', 'خطوات الوكيل'))} · ${trace.steps.length} · ${escapeHtml(tools)}</summary><ol class="msg-trace-steps">${items}</ol></details>`;
+}
+
+function renderApprovalCard(conv) {
+  const card = document.getElementById('human-approval-card');
+  if (!card) return;
+  const status = conv?.approval_status || (conv?.handoff_at ? 'pending' : null);
+  if (!conv || !status) {
+    card.style.display = 'none';
+    return;
+  }
+  card.style.display = 'grid';
+  card.classList.remove('is-approved', 'is-rejected');
+  const titleEl = document.getElementById('human-approval-title');
+  const descEl = document.getElementById('human-approval-desc');
+  const actionsEl = document.getElementById('human-approval-actions');
+
+  if (status === 'approved') {
+    card.classList.add('is-approved');
+    titleEl.textContent = tr('Human approval confirmed', 'تمت الموافقة البشرية وتأكيد التحويل');
+    descEl.innerHTML = `<span class="no-i18n">${escapeHtml(conv.approval_by || 'Manager')}</span>`
+      + (conv.approval_at ? ` · ${escapeHtml(formatTime(conv.approval_at))}` : '');
+    actionsEl.style.display = 'none';
+  } else if (status === 'rejected') {
+    card.classList.add('is-rejected');
+    titleEl.textContent = tr('Handoff rejected — returned to bot', 'تم رفض التحويل وإعادة المحادثة للمتابعة الآلية');
+    descEl.innerHTML = conv.approval_at ? escapeHtml(formatTime(conv.approval_at)) : '';
+    actionsEl.style.display = 'none';
+  } else {
+    titleEl.textContent = tr('Human approval gate', 'بوابة الموافقة البشرية');
+    descEl.textContent = tr('Awaiting human approval for sales handoff', 'بانتظار موافقة الموظف على التحويل أو الحجز');
+    actionsEl.style.display = 'flex';
+  }
+}
+
+async function resolveConversationApproval(convId, decision) {
+  if (!convId) return;
+  const actor = document.getElementById('rep-name-badge')?.textContent?.trim() || 'Sales Manager';
+  try {
+    const res = await fetch(`/api/conversations/${encodeURIComponent(convId)}/approval`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, actor })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || tr('Approval request failed', 'تعذّر تنفيذ قرار الموافقة'), 'error');
+      return null;
+    }
+    showToast(data.message, decision === 'approved' ? 'success' : 'info');
+    await loadConversations();
+    if (activeConvId === convId) selectConversation(convId);
+    if (currentTab === 'crm') loadLeads();
+    return data;
+  } catch {
+    showToast(tr('Approval request failed', 'تعذّر تنفيذ قرار الموافقة'), 'error');
+    return null;
+  }
+}
+
 function renderMessages(messages) {
   chatMessages.innerHTML = '';
   if (messages.length === 0) {
@@ -428,10 +501,10 @@ function renderMessages(messages) {
     const row = document.createElement('div');
     row.className = `msg-row ${m.sender}`;
 
-    let contentHtml = `<span class="msg-text no-i18n bidi-text">${escapeHtml(m.content)}</span>`;
+    let contentHtml = `<span class="msg-text no-i18n bidi-text">${formatSafeLinks(m.content)}</span>`;
 
     if (m.media_type === 'image' && m.media_url) {
-      contentHtml = `<a href="${escapeHtml(m.media_url)}" target="_blank" rel="noopener"><img class="msg-media-img" src="${escapeHtml(m.media_url)}" alt="${escapeHtml(tr('Image', 'صورة'))}"></a><span class="msg-text no-i18n bidi-text">${escapeHtml(m.content)}</span>`;
+      contentHtml = `<a href="${escapeHtml(m.media_url)}" target="_blank" rel="noopener"><img class="msg-media-img" src="${escapeHtml(m.media_url)}" alt="${escapeHtml(tr('Image', 'صورة'))}"></a><span class="msg-text no-i18n bidi-text">${formatSafeLinks(m.content)}</span>`;
     }
 
     if (m.is_voice) {
@@ -439,7 +512,7 @@ function renderMessages(messages) {
         <div class="voice-badge">
           <i class="fa-solid fa-microphone"></i> ${escapeHtml(tr('Voice note', 'رسالة صوتية'))}
         </div>
-        ${m.media_url ? `<audio controls src="${m.media_url}" style="width: 100%; height: 32px; margin-bottom: 6px;"></audio>` : ''}
+        ${m.media_url ? `<audio controls src="${escapeHtml(m.media_url)}" style="width: 100%; height: 32px; margin-bottom: 6px;"></audio>` : ''}
         <div class="msg-voice-transcript no-i18n bidi-text">
           "${escapeHtml(m.voice_transcript || m.content)}"
         </div>
@@ -465,11 +538,13 @@ function renderMessages(messages) {
       : m.delivery_status === 'simulated'
         ? ` <i class="fa-solid fa-flask" title="${escapeHtml(tr('Simulated — channel not connected', 'محاكاة — القناة غير مربوطة'))}" style="color:var(--status-warning-ink)"></i>`
         : '';
+    const traceHtml = m.sender === 'bot' ? renderAgentTraceHtml(m.agent_trace) : '';
 
     row.innerHTML = `
       <div class="msg-bubble">
         ${quoteHtml}
         ${contentHtml}
+        ${traceHtml}
       </div>
       <div class="msg-info">
         <span>${escapeHtml(senderLabel)}</span>
@@ -2110,4 +2185,142 @@ window.addEventListener('atlead:langchange', () => {
     loadSupabaseSyncStatus();
   }
   document.querySelectorAll('table.data-table').forEach(labelTable);
+});
+
+// ---------------- Human Approval Gate & Live Agent Simulator
+let simConvId = null;
+let simBusy = false;
+
+document.getElementById('btn-approve-handoff')?.addEventListener('click', () => resolveConversationApproval(activeConvId, 'approved'));
+document.getElementById('btn-reject-handoff')?.addEventListener('click', () => resolveConversationApproval(activeConvId, 'rejected'));
+
+function updateSimulatorTelemetry(data) {
+  const conv = data?.conversation || {};
+  document.getElementById('sim-meta-stage').textContent = conv.lead_stage || 'new';
+  document.getElementById('sim-meta-prob').textContent = `${Number(conv.interest_score) || 0}%`;
+  document.getElementById('sim-meta-class').textContent = conv.classification || 'Cold';
+
+  const simAppBox = document.getElementById('sim-approval-box');
+  if (simAppBox) {
+    const st = conv.approval_status || (conv.handoff_at ? 'pending' : null);
+    simAppBox.style.display = st ? 'grid' : 'none';
+    simAppBox.classList.remove('is-approved', 'is-rejected');
+    if (st === 'approved') {
+      simAppBox.classList.add('is-approved');
+      document.getElementById('sim-approval-desc').textContent = tr('Human approval confirmed', 'تمت الموافقة البشرية وتأكيد التحويل');
+      document.getElementById('sim-approval-actions').style.display = 'none';
+    } else if (st === 'rejected') {
+      simAppBox.classList.add('is-rejected');
+      document.getElementById('sim-approval-desc').textContent = tr('Handoff rejected — returned to bot', 'تم رفض التحويل وإعادة المحادثة للمتابعة الآلية');
+      document.getElementById('sim-approval-actions').style.display = 'none';
+    } else if (st) {
+      document.getElementById('sim-approval-desc').textContent = tr('Awaiting human approval for sales handoff', 'بانتظار موافقة الموظف على التحويل أو الحجز');
+      document.getElementById('sim-approval-actions').style.display = 'flex';
+    }
+  }
+
+  const traceList = document.getElementById('sim-trace-list');
+  if (!traceList) return;
+  const trace = data?.agent_trace || conv.last_agent_trace;
+  const tools = data?.tools_executed || trace?.tools_used || [];
+  if (!trace && !tools.length) return;
+  const badges = tools.map(t => `<span class="sim-tool-badge no-i18n">${escapeHtml(t)}</span>`).join('');
+  const stepsHtml = (trace?.steps || []).map(s => `
+    <div class="sim-trace-item">
+      <strong class="no-i18n">${escapeHtml(s.tool || s.action || 'step')}</strong>
+      <span class="no-i18n">${escapeHtml(s.summary || s.thought || '')}</span>
+    </div>
+  `).join('');
+  traceList.innerHTML = `<div class="sim-trace-tools">${badges}</div>${stepsHtml}`;
+}
+
+function appendSimMessage(sender, text, trace) {
+  const box = document.getElementById('sim-messages');
+  if (!box) return;
+  box.querySelector('.sim-empty')?.remove();
+  const row = document.createElement('div');
+  row.className = `msg-row ${sender}`;
+  row.innerHTML = `
+    <div class="msg-bubble">
+      <span class="msg-text no-i18n bidi-text">${formatSafeLinks(text)}</span>
+      ${sender === 'bot' ? renderAgentTraceHtml(trace) : ''}
+    </div>
+  `;
+  box.appendChild(row);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendSimulatorMessage(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text || simBusy) return;
+  simBusy = true;
+  const sendBtn = document.getElementById('btn-sim-send');
+  if (sendBtn) sendBtn.disabled = true;
+  appendSimMessage('customer', text);
+  try {
+    const res = await fetch('/api/simulator/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text, conversation_id: simConvId })
+    });
+    const data = await res.json();
+    if (!data.success) {
+      showToast(data.message || tr('Simulation error', 'تعذّرت المحاكاة'), 'error');
+      return;
+    }
+    simConvId = data.conversation?.id || simConvId;
+    if (data.reply) appendSimMessage('bot', data.reply, data.agent_trace);
+    updateSimulatorTelemetry(data);
+    await loadConversations();
+    if (simConvId) selectConversation(simConvId, { open: false });
+  } catch {
+    showToast(tr('Could not reach simulator endpoint', 'تعذّر الاتصال بخدمة المحاكاة'), 'error');
+  } finally {
+    simBusy = false;
+    if (sendBtn) sendBtn.disabled = false;
+  }
+}
+
+document.getElementById('btn-open-simulator')?.addEventListener('click', () => {
+  const modal = document.getElementById('modal-simulator');
+  if (modal) modal.style.display = 'flex';
+  document.getElementById('sim-input')?.focus();
+});
+
+document.getElementById('btn-sim-close')?.addEventListener('click', () => {
+  const modal = document.getElementById('modal-simulator');
+  if (modal) modal.style.display = 'none';
+});
+
+document.getElementById('btn-sim-reset')?.addEventListener('click', () => {
+  simConvId = null;
+  const box = document.getElementById('sim-messages');
+  if (box) box.innerHTML = `<div class="sim-empty">${escapeHtml(tr('Choose a scenario above or type any new customer message below to watch the agent act step-by-step.', 'اختر سيناريو جاهزاً بالأعلى أو اكتب أي رسالة عميل جديدة لمتابعة خطوات الوكيل:'))}</div>`;
+  document.getElementById('sim-meta-stage').textContent = 'new';
+  document.getElementById('sim-meta-prob').textContent = '-';
+  document.getElementById('sim-meta-class').textContent = '-';
+  document.getElementById('sim-approval-box').style.display = 'none';
+  document.getElementById('sim-trace-list').innerHTML = `<span style="color: var(--text-muted); font-size: 12px;">${escapeHtml(tr('No agent steps executed yet.', 'لم تُنفّذ خطوات وكيل بعد.'))}</span>`;
+});
+
+document.getElementById('sim-form')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = document.getElementById('sim-input');
+  const val = input?.value || '';
+  if (input) input.value = '';
+  sendSimulatorMessage(val);
+});
+
+document.querySelectorAll('.sim-preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => sendSimulatorMessage(btn.dataset.prompt || ''));
+});
+
+document.getElementById('btn-sim-approve')?.addEventListener('click', async () => {
+  const data = await resolveConversationApproval(simConvId, 'approved');
+  if (data) updateSimulatorTelemetry({ conversation: data.conversation });
+});
+
+document.getElementById('btn-sim-reject')?.addEventListener('click', async () => {
+  const data = await resolveConversationApproval(simConvId, 'rejected');
+  if (data) updateSimulatorTelemetry({ conversation: data.conversation });
 });

@@ -471,6 +471,29 @@ router.post('/conversations/:id/toggle-bot', async (req, res) => {
   });
 });
 
+// Explicit Human-in-the-Loop Approval Gate for high-intent handoff / booking actions
+router.post('/conversations/:id/approval', async (req, res) => {
+  try {
+    const { decision, actor, notes, markWon } = req.body || {};
+    if (!['approved', 'rejected'].includes(String(decision || ''))) {
+      return res.status(400).json({ success: false, message: 'القرار يجب أن يكون approved أو rejected' });
+    }
+    const out = await crmService.resolveApproval(req.params.id, { decision, actor, notes, markWon });
+    if (!out) return res.status(404).json({ success: false, message: 'المحادثة غير موجودة' });
+    res.json({
+      success: true,
+      message: out.decision === 'approved' ? 'تمت الموافقة البشرية وتأكيد التحويل' : 'تم رفض التحويل وإعادة المحادثة للمتابعة الآلية',
+      decision: out.decision,
+      conversation: out.conversation,
+      lead: out.lead,
+      sync: out.sync
+    });
+  } catch (err) {
+    console.error('[Approval] Error:', err.message);
+    res.status(500).json({ success: false, message: 'تعذّر تنفيذ قرار الموافقة البشرية' });
+  }
+});
+
 router.post('/conversations/:id/reply', async (req, res) => {
   const { text, reply_to_id } = req.body;
   const conv = storageService.getConversationById(req.params.id);
@@ -718,7 +741,7 @@ function getOrCreateSimConversation(conversationId, name) {
 async function runSimulatorTurn(conv, text) {
   conv = storageService.getConversationById(conv.id);
   if (conv.is_bot_active === false) {
-    return { bot_active: false, reply: null, conversation: conv };
+    return { bot_active: false, reply: null, agent_trace: conv.last_agent_trace || null, tools_executed: [], conversation: conv };
   }
   const history = { ...conv, messages: conv.messages.slice(0, -1) };
   const aiResult = await aiService.generateReply(history, text);
@@ -727,30 +750,59 @@ async function runSimulatorTurn(conv, text) {
   if (handoff && !crmService.keepBotUntilHuman()) storageService.saveConversation({ id: conv.id, is_bot_active: false });
 
   const lastCustomer = conv.messages[conv.messages.length - 1];
+  const toolsExecuted = [
+    ...(aiResult.agent_trace?.tools_used || []),
+    supabaseService.isEnabled() ? 'supabase_sync' : 'local_json_store',
+    googleSheetsService.isConfigured() ? 'google_sheets_sync' : null,
+    handoff && notificationService.isConfigured() ? 'email_handoff_alert' : null
+  ].filter(Boolean);
+  const trace = aiResult.agent_trace
+    ? { ...aiResult.agent_trace, tools_used: [...new Set(toolsExecuted)], approval_required: Boolean(aiResult.agent_trace.approval_required || handoff) }
+    : null;
+  const aiWithTrace = trace ? { ...aiResult, agent_trace: trace } : aiResult;
+
   storageService.addMessage(conv.id, {
     sender: 'bot',
     content: replyText,
     media_type: 'text',
     reply_to_id: lastCustomer?.id || null,
     reply_to_content: lastCustomer?.content || null,
-    reply_to_sender: 'customer'
+    reply_to_sender: 'customer',
+    agent_trace: trace
   });
-  const updated = await replyEngine.applyAiState(storageService.getConversationById(conv.id), aiResult, handoff);
+  const updated = await replyEngine.applyAiState(storageService.getConversationById(conv.id), aiWithTrace, handoff);
   const lead = storageService.getLeads().find(l => l.conversation_id === conv.id) || null;
-  return { bot_active: updated.is_bot_active !== false, reply: replyText, ai_details: { ...aiResult, handoff_triggered: handoff }, lead, conversation: updated };
+  return {
+    bot_active: updated.is_bot_active !== false,
+    reply: replyText,
+    ai_details: { ...aiWithTrace, handoff_triggered: handoff },
+    agent_trace: trace,
+    tools_executed: [...new Set(toolsExecuted)],
+    lead,
+    conversation: updated
+  };
 }
 
 router.post('/simulator/chat', async (req, res) => {
-  const { message, conversation_id } = req.body;
-  if (!message || !String(message).trim()) return res.status(400).json({ success: false, message: 'الرسالة فارغة' });
-  const conv = getOrCreateSimConversation(conversation_id, 'عميل تجريبي (Simulator)');
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { message, conversation_id } = body;
+    if (typeof message !== 'string' || !message.trim()) {
+      return res.status(400).json({ success: false, message: 'الرسالة فارغة أو غير صالحة' });
+    }
+    const safeMessage = message.trim().slice(0, 4000);
+    const conv = getOrCreateSimConversation(typeof conversation_id === 'string' ? conversation_id.trim() : null, 'عميل تجريبي (Simulator)');
 
-  storageService.addMessage(conv.id, { sender: 'customer', content: String(message), media_type: 'text' });
-  const result = await runSimulatorTurn(conv, String(message));
-  if (!result.bot_active && !result.reply) {
-    result.reply = 'المحادثة محوّلة إلى موظف — البوت متوقف مع هذا العميل. (يمكن إعادة تفعيله يدوياً من صندوق المحادثات)';
+    storageService.addMessage(conv.id, { sender: 'customer', content: safeMessage, media_type: 'text' });
+    const result = await runSimulatorTurn(conv, safeMessage);
+    if (!result.bot_active && !result.reply) {
+      result.reply = 'المحادثة محوّلة إلى موظف — البوت متوقف مع هذا العميل. (يمكن إعادة تفعيله يدوياً من صندوق المحادثات)';
+    }
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('[Simulator] Unexpected error:', err.message);
+    res.status(500).json({ success: false, message: 'تعذّر معالجة رسالة المحاكي حالياً، حاول مرة أخرى.' });
   }
-  res.json({ success: true, ...result });
 });
 
 router.post('/simulator/image', upload.single('image'), async (req, res) => {

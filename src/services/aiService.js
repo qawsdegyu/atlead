@@ -65,7 +65,7 @@ const PROVIDER_LABELS = {
 
 const OPENAI_COMPATIBLE = {
   openai: { base: 'https://api.openai.com/v1', model: 'gpt-4o' },
-  openrouter: { base: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-3.7-sonnet' },
+  openrouter: { base: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-sonnet-5.5' },
   groq: { base: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' }
 };
 
@@ -404,6 +404,22 @@ class AiService {
       } catch (err) {
         lastErr = err;
         const msg = err.response?.data?.error?.message || err.message;
+        // If a saved OpenRouter model ID was deprecated, try current active fallbacks automatically.
+        if (p.type === 'openrouter' && (/no longer available|not a valid model|no endpoints found/i.test(String(msg)) || err.response?.status === 404)) {
+          for (const fallbackModel of ['anthropic/claude-sonnet-5.5', 'google/gemini-3.5-flash', 'openai/gpt-5.4-mini']) {
+            if (fallbackModel === p.model) continue;
+            try {
+              const nextProvider = { ...p, model: fallbackModel };
+              const text = await this.chat(nextProvider, systemPrompt, history, userPrompt, opts);
+              if (String(text).trim()) {
+                this.lastStatus = { ok: true, provider: nextProvider.label, model: nextProvider.model, at: new Date().toISOString() };
+                return { text, provider: nextProvider };
+              }
+            } catch (fallbackErr) {
+              lastErr = fallbackErr;
+            }
+          }
+        }
         this.lastStatus = { ok: false, provider: p.label, model: p.model, error: msg, at: new Date().toISOString() };
         console.error(`[AI] ${p.label} (${p.model}) failed:`, msg);
       }
@@ -665,6 +681,7 @@ class AiService {
       : `
 مكالمة صوتية تأهيلية مع مساعد atlead الذكي (مرحلة إجبارية قبل أي موعد مع المهندس أو صاحب العمل أو المدرب):
 - عندما يطلب العميل حجز موعد، أو اجتماع، أو مكالمة، أو استشارة (سواء مع المهندس، صاحب العمل، المدرب، أو الإدارة)، أو يبدي رغبة في العمل أو الاستفسار عن الأسعار والتفاصيل: ممنوع منعاً باتاً حجز موعد مع المهندس/صاحب العمل مباشرة، وممنوع تحويله لموظف قبل إتمام مكالمة الـ AI الصوتية للتأكد من جديته ورغبته الحقيقية بالعمل وتأهيله!
+- استثناء التحويل البشري الصريح: إذا طلب العميل صراحةً التحدث أو التحويل لموظف المبيعات (م. مهند) أو شخص بشري دون أن يطلب حجز موعد أو استشارة مع المهندس، ضع "handoff_triggered": true و"offer_ai_call": false.
 - ضع دائماً "offer_ai_call": true (النظام يضيف رابط المكالمة تلقائياً لآخر ردك). لا تكتب أي رابط بنفسك.
 - في نص ردك (reply_text): اشرح التسلسل بوضوح: مكالمة تأهيل قصيرة أولاً، ثم بعد اجتيازها تُعرض المواعيد المتاحة، ولا يتأكد الموعد إلا بعد اختيار العميل ونجاح الحجز. لا تعد بتثبيت تلقائي فور إنهاء المكالمة.
 - إذا أصر العميل على مقابلة المهندس فوراً أو سأل عن الرابط مجدداً: أعد إرسال الرابط بلطف ("offer_ai_call": true) وأكد له أن المكالمة شرط قبل عرض الأوقات؛ الموعد يتأكد فقط بعد اختياره ونجاح الحجز.
@@ -820,10 +837,20 @@ Your previous answer was in Arabic. The customer writes in English — return th
       // Also check if customer agreed to a call after the bot previously proposed it:
       const lastBotMsg = (conversation.messages || []).filter(m => m.sender === 'bot').slice(-1)[0]?.content || '';
       const botAskedForCall = /(مكالمة|مساعدنا الذكي|رابط المكالمة|مكالمة قصيرة|شو رأيك)/i.test(lastBotMsg);
-      const customerAgreed = /^(اه|أه|اي|أي|تمام|أوك|اوك|يلا|موافق|أكيد|اكيد|ماشي|نعم|ياريت|جاهز|يس|yes|ok|sure|deal|done)[\s.!,]*$/i.test(incomingMessage.trim()) || /(موافق|يلا|ابعث|أرسل|ارسل|هات|تمام|ماشي|رابط|الرابط)/i.test(incomingMessage);
+      const explicitHumanContact = /(?:تحويل[يى]?|حولني|اتكلم|احكي|أتكلم|أتواصل|تواصل|تواصلوا?\s*معي)\s*(?:مع|ل|إلى|الى)?\s*(?:موظف|الموظف|بشري|شخص\s*حقيقي|إنسان|م\.\s*مهند|مهند|المبيعات)/i.test(this.normalizeQuestion(incomingMessage))
+        || /(?:talk to|speak (?:to|with)|transfer me to|connect me (?:to|with))\s*(?:a\s*)?(?:human|person|agent|representative|sales)/i.test(incomingMessage);
+      const customerAgreed = !explicitHumanContact && (/^(اه|أه|اي|أي|تمام|أوك|اوك|يلا|موافق|أكيد|اكيد|ماشي|نعم|ياريت|جاهز|يس|yes|ok|sure|deal|done)[\s.!,]*$/i.test(incomingMessage.trim()) || /(موافق|يلا|ابعث|أرسل|ارسل|هات|تمام|ماشي|رابط|الرابط)/i.test(incomingMessage));
 
       // MANDATORY QUALIFICATION: only a completed call with explicit qualified=true unlocks Calendar.
-      if (callOn && !callQualified && (wantsMeeting || (botAskedForCall && customerAgreed) || result.offer_ai_call || result.consultation_requested || result.appointment || result.book_start || result.requested_time)) {
+      if (explicitHumanContact && !asksCalendar) {
+        result.handoff_triggered = true;
+        result.offer_ai_call = false;
+        result.ai_call_offered = false;
+        result.scheduling = false;
+        result.appointment = null;
+        result.book_start = null;
+        result.requested_time = null;
+      } else if (callOn && !callQualified && (wantsMeeting || (botAskedForCall && customerAgreed) || result.offer_ai_call || result.consultation_requested || result.appointment || result.book_start || result.requested_time)) {
         const wantsHumanRep = /(موظف|خدمة العملاء|إنسان|شخص|بشري|مندوب)/i.test(incomingMessage) && result.handoff_triggered;
         if (!wantsHumanRep) {
           result.offer_ai_call = true;

@@ -1168,7 +1168,7 @@ async function loadSettings() {
       document.getElementById('call-days').value = String(ac.link_days || 7);
       document.getElementById('call-questions').value = ac.extra_questions || '';
       document.getElementById('call-model').value = ac.model || 'gpt-4o-mini-realtime-preview';
-      document.getElementById('openrouter-model').value = s.ai?.openrouter_model || 'anthropic/claude-3.7-sonnet';
+      document.getElementById('openrouter-model').value = (s.ai?.openrouter_model && s.ai.openrouter_model !== 'anthropic/claude-3.7-sonnet') ? s.ai.openrouter_model : 'anthropic/claude-sonnet-5.5';
       document.getElementById('voice-transcription-enabled').checked = s.ai?.voice_transcription_enabled !== false;
 
       // Handoff

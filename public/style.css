@@ -2663,6 +2663,10 @@ a:focus-visible {
 .msg-trace summary { cursor: pointer; font-weight: 600; color: var(--primary); user-select: none; }
 .msg-trace-steps { margin: 6px 0 0; padding-inline-start: 16px; display: grid; gap: 3px; }
 .msg-trace-steps code { font-size: 11px; background: var(--bg-subtle); padding: 1px 5px; border-radius: 4px; }
+.msg-row.bot .msg-trace { border-top-color: rgba(255, 255, 255, 0.2); color: #e2e8f0; }
+.msg-row.bot .msg-trace summary { color: #fb923c; }
+.msg-row.bot .msg-trace-steps code { background: rgba(255, 255, 255, 0.14); color: #f8fafc; }
+.msg-row.bot .msg-bubble a { color: #fdba74 !important; }
 .sim-modal-dialog { width: min(940px, 95vw); max-height: 90vh; display: flex; flex-direction: column; gap: 12px; padding: 18px !important; }
 .sim-modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .sim-presets { display: flex; gap: 6px; flex-wrap: wrap; }

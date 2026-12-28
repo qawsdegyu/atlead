@@ -121,6 +121,11 @@ class CallService {
     try { return require('./aiService').getProviders().length ? 'browser' : null; } catch { return null; }
   }
 
+  /** Switched on in Settings: the call must be passed before a meeting. */
+  isRequired() {
+    return !!this.getConfig().enabled;
+  }
+
   isActive() {
     return !!(this.getConfig().enabled && this.voiceMode());
   }

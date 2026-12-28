@@ -35,10 +35,10 @@ test('an invented figure is rewritten once; a clean rewrite is used', async () =
   assert.match(JSON.stringify(second.body.messages), /40%/, 'the AI is told which numbers are not in the files');
 });
 
-test('if the rewrite still invents numbers, the honest "needs confirming" answer is sent', async () => {
+test('if the rewrite still invents numbers, the customer is referred to the engineer', async () => {
   answers = [{ reply_text: 'عنا 50 عميل', buying_probability: 30 }, { reply_text: 'عنا 70 عميل', buying_probability: 30 }];
   const r = await ai.generateReply(conv, 'كم عميل عندكم؟');
-  assert.match(r.reply_text, /مش متوفرة عندي بدقة/);
+  assert.equal(r.reply_text, 'المهندس مهند رح يزودك بكل التفاصيل بخصوص هالنقطة.');
 });
 
 test('numbers from the files or from the customer pass untouched', async () => {

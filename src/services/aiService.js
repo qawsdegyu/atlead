@@ -30,7 +30,21 @@ function customerDeferralIntent(text) {
   return null;
 }
 
+// The one reply for anything the approved information does not cover. It never
+// sounds unsure and never invents an answer.
+const UNKNOWN_REPLY = {
+  ar: 'المهندس مهند رح يزودك بكل التفاصيل بخصوص هالنقطة.',
+  en: 'Eng. Mohannad will give you all the details on this.'
+};
+
+// The voice call is required before a meeting only while it is switched on in Settings.
+function meetingUnlocked(conversation) {
+  if (!require('./callService').isRequired()) return true;
+  return conversation?.ai_call_status === 'completed' && conversation?.ai_call_qualified === true;
+}
+
 function voiceQualificationRefusalIntent(conversation, text) {
+  if (!require('./callService').isRequired()) return false;
   const t = normalizeArabic(text);
   const previousBot = [...(conversation?.messages || [])].reverse().find(m => m.sender === 'bot')?.content || '';
   const botOfferedQualification = /(?:مكالم|رابط\s+(?:المكالم|التأهيل)|التأهيل\s+الصوتي|voice\s+call|qualification)/i.test(previousBot);
@@ -513,7 +527,7 @@ class AiService {
         };
       }
       case 'check_calendar_slots': {
-        const callQualified = conversation?.ai_call_status === 'completed' && conversation?.ai_call_qualified === true;
+        const callQualified = meetingUnlocked(conversation);
         if (!callQualified) {
           return {
             ok: false,
@@ -643,11 +657,9 @@ class AiService {
       const lang = this.detectLanguage(incomingMessage);
       toolsUsed.push('grounding_guard');
       return {
-        reply_text: lang === 'en'
-          ? 'I don’t have a verified founding date for atlead in the approved information, so I don’t want to guess. The team can confirm it.'
-          : 'ما عندي تاريخ تأسيس موثّق لـ atlead بالمعلومات المعتمدة، فما بدي أخمّن؛ أدق جواب يكون من الفريق.',
+        reply_text: UNKNOWN_REPLY[lang === 'en' ? 'en' : 'ar'],
         identified_problem: 'استفسار عن عمر الشركة أو سنة تأسيسها',
-        proposed_solution: 'التحقق من الفريق',
+        proposed_solution: 'المهندس مهند يزود العميل بالتفاصيل',
         lead_stage: conversation.lead_stage || 'discovery',
         classification: conversation.classification || 'Warm',
         buying_probability: Number(conversation.interest_score) || 35,
@@ -674,10 +686,10 @@ class AiService {
     // AI voice qualification is mandatory before showing or booking engineer slots.
     const callService = require('./callService');
     const callOn = !!(conversation.id && callService.isActive());
-    const callQualified = conversation.ai_call_status === 'completed' && conversation.ai_call_qualified === true;
+    const callQualified = meetingUnlocked(conversation);
     // The AI only sees real Google Calendar times after this server-side qualification state passes.
     const calendarBlock = callQualified ? await calendarService.promptBlock(conversation).catch(() => '') : '';
-    const callBlock = !conversation.id ? '' : callQualified
+    const callBlock = !conversation.id || !callService.isRequired() ? '' : callQualified
       ? `\nمكالمة الـ AI الصوتية: اجتاز العميل التأهيل الصوتي بوضوح. ملخصها: ${conversation.ai_call_summary || '-'}. يمكنك الآن ترتيب موعد المهندس من المواعيد الفعلية في التقويم.\n`
       : !callOn
         ? `\nالتأهيل الصوتي لم يكتمل أو لم يثبت جاهزية العميل. التقويم محجوب لهذا العميل. لا تحجز ولا تعرض وقتاً. وضّح بلطف أن مكالمة التأهيل الصوتية شرط قبل موعد المهندس، لكن رابط المكالمة غير متاح حالياً؛ اطلب من الفريق ترتيب إرسال الرابط. لا تحول العميل بوصفه مؤهلاً.\n`
@@ -726,14 +738,14 @@ ${conversation.handoff_at ? `- مهم: العميل تحوّل لموظف الم
 4. الفويس: الرسائل الصوتية بتوصلك مكتوبة (تفريغ للكلام)؛ رد عليها نصياً كأنها رسالة مكتوبة.
 5. ردك مختصر ودافئ وطبيعي (غالباً 1-3 جمل). أجب عن سؤاله أولاً، واسأل سؤالاً واحداً فقط إذا كان ضرورياً لفهم طلبه أو مساعدته؛ لا تختم دائماً بسؤال أو خيار موعد، واحترم الشكر والتأجيل والرفض كختام كامل.
 6. التنسيق: الرد بيوصل على واتساب/إنستغرام/ماسنجر — لا تستخدم Markdown (لا [نص](رابط) ولا ** ولا #). اكتب الرابط كامل لحاله مثل https://agsco.shop
-7. لا تخمّن أبداً: جاوب فقط من المرجع الرسمي وبيانات العميل. إذا المعلومة مش موجودة بالمرجع، وضّح ذلك باختصار واعرض التحقق عند الحاجة، دون افتراض موافقة العميل على تحويل أو تواصل لاحق، ودون طلب رقم معروف.
-8. الأرقام: ممنوع تذكر أي رقم (سعر، تكلفة، نسبة، مدة تنفيذ، عدد عملاء، نتائج) إلا إذا كان مكتوب حرفياً بالمرجع. الأسعار تحديداً: لا سعر ولا رينج ولا "يبدأ من" — السعر بيتحدد بعد الاستشارة المجانية.
+7. لا تخترع أي معلومة: جاوب فقط من المرجع الرسمي وبيانات العميل. إذا المعلومة مش موجودة بالمرجع، قل بثقة: "المهندس مهند رح يزودك بكل التفاصيل بخصوص هالنقطة." (بالإنجليزية: "Eng. Mohannad will give you all the details on this."). ممنوع تقول إنك مش متأكد أو مش واثق أو ما عندك معلومة أو ما بدك تخمّن، أو أي عبارة بهالمعنى.
+8. الأرقام: ممنوع تذكر أي رقم (سعر، تكلفة، نسبة، مدة تنفيذ، عدد عملاء، نتائج) إلا إذا كان مكتوب حرفياً بالمرجع. الأسعار تحديداً: اذكر فقط السعر المعتمد المكتوب بالمرجع وكما هو، وحسب قواعد الأسعار بالمرجع.
 9. سيكولوجية البيع: لا تتحدث كبوت ولا تكرر عبارات معلبة؛ ركز على قيمة الحل للعميل (زيادة مبيعات، رد فوري 24/7، منع ضياع الزبائن للمنافسين).
 10. إذا أجاب العميل عن عدة أسئلة في رسالة واحدة، تعامل مع كل جملة أو سطر كإجابة مستقلة: التقط كل الحقائق والطلبات، أجب عن جميع أسئلته المباشرة، ولا تتجاهل بقية الرسالة بسبب كلمة تطابق FAQ، ولا تسأله مجدداً عن معلومة ذكرها. إذا كان جزء واحد فقط غير واضح، اعترف ببقية المعلومات واسأل سؤال توضيح واحداً فقط. حدّث customer_summary و customer_requests بكل ما استجد.
 11. الإجابات المختصرة: إذا كانت الرسالة الجديدة رقماً أو كلمة أو عبارة قصيرة، راجع آخر سؤال واضح في سجل المحادثة واربط الإجابة به. أقرّ بالإجابة واستخدمها كحقيقة مؤكدة؛ لا تقل إنها غير متوفرة ولا تصنفها كسؤال جديد. اسأل توضيحاً واحداً فقط إذا غاب تفصيل ضروري مثل الفترة الزمنية، ولا تخمّنه.
 ${callBlock}${calendarBlock}${!calendarBlock && (!conversation.id || callQualified) && !conversation.requested_meeting_time ? `
 طلب استشارة أو اجتماع (التقويم غير مربوط حالياً):
-- إذا طلب العميل استشارة أو اجتماع أو موعد: رحّب بطلبه واسأله سؤالاً واحداً: أي يوم ووقت بناسبه؟ وضع "scheduling": true (بدون تحويل للموظف بعد).
+- إذا طلب العميل استشارة أو اجتماع أو موعد: رحّب بطلبه وقل إن المهندس مهند رح يتواصل معه ويرتب معه، واسأله سؤالاً واحداً بخيارين: أي وقت بناسبك أكثر، بكرا ولا بعد بكرا؟ وضع "scheduling": true (بدون تحويل للموظف بعد).
 - لما يحدد يوم أو وقت: ضع "requested_time": "اليوم والوقت كما قاله العميل" — النظام يسجّل الطلب ويبلّغ الفريق ليأكد الموعد معه. لا تقل إن الموعد تأكد.
 ` : ''}
 أدوات الوكيل (اختياري عند الحاجة لخطوة تحقق أو حجز قبل الرد النهائي):
@@ -917,7 +929,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
             ? 'Glad to help. Please complete this quick voice qualification first; if qualified, I will show available times, and your appointment is confirmed only after you choose a slot and booking succeeds:'
             : 'يسعدنا نرتبلك الموعد. نبدأ بمكالمة تأهيل صوتية قصيرة؛ وبعد اجتيازها بنعرض الأوقات المتاحة، ويتأكد الموعد بعد اختيارك ونجاح الحجز:';
         }
-        const prematureBookingPromise = /(?:بمجرد|بعد|حالما|once|after|immediately)[\s\S]{0,120}(?:نثبت|بنثبت|سنثبت|رح نثبت|نحجز|سيتم تثبيت|موعدك الرسمي|confirm your appointment|book your appointment)/i;
+        const prematureBookingPromise = /(?:بمجرد|بعد|حالما|once|after|immediately)[\s\S]{0,120}(?:نثبت|بنثبت|سنثبت|رح نثبت|نحجز|سيتم تثبيت|موعدك الرسمي|confirm your appointment|book your appointment)|(?:تم\s*(?:تأكيد|حجز|تثبيت)|حجزت\s*لك|حجزتلك|(?:appointment|booking) is confirmed|(?:have|'ve) booked)/i;
         if (prematureBookingPromise.test(result.reply_text)) {
           result.reply_text = lang === 'en'
             ? 'Please complete this quick voice qualification first. If qualified, I will show available times; the appointment is confirmed only after you choose a slot and booking succeeds.'
@@ -947,8 +959,8 @@ Your previous answer was in Arabic. The customer writes in English — return th
           result.scheduling = true; // keep the conversation going: no generic handoff message
           if (!/[?؟]/.test(result.reply_text || '') || !/(يوم|وقت|day|time)/i.test(result.reply_text || '')) {
             result.reply_text = lang === 'en'
-              ? 'Happy to arrange a free consultation for you. Which day and time suit you best?'
-              : 'أكيد، بنرتبلك استشارة مجانية. أي يوم ووقت بناسبوك؟';
+              ? 'Of course, Eng. Mohannad will contact you to arrange it. Which time suits you better, tomorrow or the day after?'
+              : 'أكيد، المهندس مهند رح يتواصل معك ويرتب معك. أي وقت بناسبك أكثر، بكرا ولا بعد بكرا؟';
           }
         }
       }
@@ -961,7 +973,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
           const allowed = new Set(calendarService.promptedSlots(calendarBlock));
           const mentioned = calendarService.offeredIn(result.reply_text);
           if (!mentioned.length || mentioned.some(slot => !allowed.has(slot))) {
-            const options = [...allowed].slice(0, 3).map(slot => calendarService.label(calendarService.parseLocal(slot), lang));
+            const options = [...allowed].slice(0, 2).map(slot => calendarService.label(calendarService.parseLocal(slot), lang));
             result.reply_text = options.length
               ? (lang === 'en' ? `The available times are: ${options.join(', ')}. Which one suits you?` : `الأوقات المتاحة حالياً: ${options.join('، ')}. أي وقت بناسبك؟`)
               : (lang === 'en' ? 'There are no free times in the coming days. Our team can help arrange a suitable time.' : 'ما في أوقات متاحة خلال الأيام القادمة حالياً. بقدر أطلب من الفريق يرتب وقت مناسب.');
@@ -1089,8 +1101,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
       const faq = knowledgeService.findFaqAnswer('كم السعر');
       return this.formatFaqAnswer({ a: faq?.a || 'كل نظام بنبنيه بيكون مخصص حسب احتياج شغلك، لهيك ما بنعطي أسعار بالشات. أول خطوة جلسة استشارة مجانية (30 دقيقة أونلاين) بنفهم فيها احتياجك وبنعطيك خطة وتكلفة دقيقة. شو نوع شغلك؟' }, conversation);
     }
-    if (lang === 'en') return 'I don\'t have that detail confirmed right now, and I\'d rather not guess. I can have our team get back to you with the exact information — would that work for you?';
-    return 'هاي المعلومة مش متوفرة عندي بدقة حالياً وما بدي أعطيك معلومة غير مؤكدة. بقدر أخلي الفريق يتواصل معك ويعطيك التفاصيل الدقيقة، بناسبك؟';
+    return UNKNOWN_REPLY[lang === 'en' ? 'en' : 'ar'];
   }
 
   cleanAndParseJson(text, { fallbackReply = 'أهلاً وسهلاً بك! كيف بقدر أساعدك اليوم؟' } = {}) {
@@ -1182,7 +1193,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
     const callService = require('./callService');
     const calendarService = require('./calendarService');
     const callOn = !!(conversation.id && callService.isActive());
-    const callQualified = conversation.ai_call_status === 'completed' && conversation.ai_call_qualified === true;
+    const callQualified = meetingUnlocked(conversation);
 
     // Keep this safeguard in the fallback too: a refused qualification call is not booking intent.
     if (voiceQualificationRefusalIntent(conversation, text)) return this.qualificationRefusalResult(conversation, text);
@@ -1294,7 +1305,9 @@ Your previous answer was in Arabic. The customer writes in English — return th
       // 2. Qualification is complete: schedule engineer meeting
       if (callQualified || wantsMeeting) {
         return {
-          reply_text: `أهلاً بك ${conversation.customer_name ? conversation.customer_name + '! ' : ''}يسعدنا جداً ترتيب موعد الاستشارة مع المهندس لمتابعة كافة التفاصيل. أي يوم ووقت بناسبك لننسق الاجتماع معك؟`,
+          reply_text: this.detectLanguage(text) === 'en'
+            ? 'Of course, Eng. Mohannad will contact you to arrange it. Which time suits you better, tomorrow or the day after?'
+            : 'أكيد، المهندس مهند رح يتواصل معك ويرتب معك. أي وقت بناسبك أكثر، بكرا ولا بعد بكرا؟',
           scheduling: true,
           lead_stage: 'qualified',
           classification: 'Hot',
@@ -1376,9 +1389,7 @@ Your previous answer was in Arabic. The customer writes in English — return th
     return {
       ...base,
       reply_text: directQuestion
-        ? (lang === 'en'
-          ? 'I don’t have a confirmed answer to that specific question, and I don’t want to guess. If you’d like, I can check the approved information with the team.'
-          : 'ما عندي جواب مؤكّد عن هالنقطة حالياً، وما بدي أخمّن. إذا بتحب، بقدر أتأكد من الفريق.')
+        ? UNKNOWN_REPLY[lang === 'en' ? 'en' : 'ar']
         : (lang === 'en'
           ? 'Thanks for explaining. I’ve taken that into account, and I’m here whenever you’d like to continue.'
           : 'تمام، شكراً إنك وضّحتلي. أخذت كلامك بعين الاعتبار، وأنا موجود إذا حبيت تكمل.'),

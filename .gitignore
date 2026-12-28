@@ -15,6 +15,7 @@ uploads/
 
 # Company documents (not needed to run the bot; repo is public)
 *.pdf
+!Atlead Company Portfolio (ENG).pdf
 competition-videos/
 extracted_kb.txt
 extracted_portfolio.txt

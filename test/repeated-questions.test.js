@@ -100,8 +100,7 @@ test('a company-age question is answered directly without inventing a founding y
   const result = await aiService.generateReply({ channel: 'whatsapp', messages: [] }, 'شركتكم جديدة؟');
 
   assert.equal(result.source, 'knowledge_unknown_fact');
-  assert.match(result.reply_text, /ما عندي تاريخ تأسيس موثّق/);
-  assert.match(result.reply_text, /أدق جواب يكون من الفريق/);
+  assert.equal(result.reply_text, 'المهندس مهند رح يزودك بكل التفاصيل بخصوص هالنقطة.');
   assert.doesNotMatch(result.reply_text, /\b(?:19|20)\d{2}\b/);
   assert.equal(calls.length, 0, 'the direct answer does not send this known-unknown fact to the model');
   assert.match(knowledgeService.getSystemPrompt(), /سؤال عمر الشركة\/تأسيسها/);

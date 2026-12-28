@@ -1,4 +1,4 @@
-// No calendar and no AI-call link: the bot must not collect a time, confirm a booking or hand off.
+// No calendar and the qualification call switched off: offer two options, record the choice, never claim a booking.
 const { fake, reset } = require('./helpers');
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -31,41 +31,42 @@ async function say(conv, text) {
   return { reply, handoff };
 }
 
-test('"بدي احجز استشاره مجانيه": blocks time collection and handoff when the qualification link is unavailable', async () => {
+test('"بدي احجز استشاره مجانيه": two options first, then the chosen time goes to the engineer', async () => {
   let conv = storage.saveConversation({ channel: 'whatsapp', external_user_id: '962780900000', customer_name: 'operix' });
   // The model wants to hand off straight away (what happened on WhatsApp).
   answers = [{ reply_text: 'تمام', handoff_triggered: true, buying_probability: 90 }];
   const first = await say(conv, 'بدي احجز استشاره مجانيه');
-  assert.equal(first.handoff, false, 'no instant handoff');
-  assert.match(first.reply, /مكالمة التأهيل/);
-  assert.match(first.reply, /(?:الرابط|رابطها) غير متاح/);
-  assert.doesNotMatch(first.reply, /أي يوم ووقت|\d{1,2}:\d{2}/, 'no time is requested or offered');
-  assert.doesNotMatch(first.reply, /رح يتواصل معك/);
+  assert.match(first.reply, /المهندس مهند رح يتواصل معك/);
+  assert.match(first.reply, /بكرا ولا بعد بكرا/);
+  assert.doesNotMatch(first.reply, /مكالمة التأهيل|غير متاح/);
 
   answers = [{ reply_text: 'ممتاز', buying_probability: 85 }];
-  const second = await say(conv, 'يوم الأحد الساعة 11 الصبح');
-  assert.equal(second.handoff, false, 'the requested time is not handed to the engineer before qualification');
-  assert.match(second.reply, /مكالمة التأهيل/);
-  assert.doesNotMatch(second.reply, /سجّلت طلبك|تم تأكيد|محجوز/);
+  const second = await say(conv, 'بكرا');
+  assert.equal(second.handoff, true, 'the engineer is told about the chosen time');
+  assert.doesNotMatch(second.reply, /تم تأكيد|محجوز/, 'no confirmed booking is claimed');
   conv = storage.getConversationById(conv.id);
-  assert.ok(!conv.requested_meeting_time);
-  assert.ok(!conv.handoff_at);
+  assert.equal(conv.requested_meeting_time, 'بكرا');
 });
 
-test('English booking request is gated and a supplied time is not stored before qualification', async () => {
+test('English booking request gets two options and the chosen time is recorded', async () => {
   const conv = storage.saveConversation({ channel: 'whatsapp', external_user_id: '962780900001', customer_name: 'Sam' });
   answers = [{ reply_text: 'Sure', handoff_triggered: true, buying_probability: 90 }];
   const first = await say(conv, 'I want to book a free consultation');
-  assert.equal(first.handoff, false);
-  assert.match(first.reply, /voice qualification call/i);
-  assert.match(first.reply, /link is unavailable/i);
-  assert.doesNotMatch(first.reply, /Which day and time/);
+  assert.match(first.reply, /tomorrow or the day after/);
   answers = [{ reply_text: 'Great' }];
-  const second = await say(conv, 'Sunday at 11 am');
-  assert.equal(second.handoff, false);
-  assert.match(second.reply, /voice qualification call/i);
-  assert.doesNotMatch(second.reply, /noted your request|confirmed/i);
-  assert.equal(storage.getConversationById(conv.id).requested_meeting_time, undefined);
+  const second = await say(conv, 'tomorrow');
+  assert.equal(second.handoff, true);
+  assert.equal(storage.getConversationById(conv.id).requested_meeting_time, 'tomorrow');
+});
+
+test('while the AI is down: an unknown question and a meeting request still get confident replies', async () => {
+  fake('post', /openrouter\.ai/, () => { throw new Error('down'); });
+  const conv = storage.saveConversation({ channel: 'whatsapp', external_user_id: '962780900003', customer_name: 'x' });
+  await say(conv, 'مرحبا');
+  const unknown = await say(conv, 'هل بتقبلوا الدفع بالعملات الرقمية؟');
+  assert.doesNotMatch(unknown.reply, /أخمّن|مؤكّد|مش متأكد/);
+  const meeting = await say(conv, 'بدي أعمل اجتماع مع المهندس');
+  assert.match(meeting.reply, /بكرا ولا بعد بكرا/);
 });
 
 test('a message mentioning Facebook is not mistaken for a booking request', async () => {

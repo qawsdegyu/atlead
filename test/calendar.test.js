@@ -71,7 +71,8 @@ test('a confirmed free time is booked with a Meet link, and the customer gets th
   assert.equal(crm.replyForTurn(null, r, true), r.reply_text);
 });
 
-test('chat cannot show times or book when the qualification call has not passed', async () => {
+test('chat cannot show times or book when the qualification call is required and has not passed', async () => {
+  storage.updateSettings({ ai_call: { enabled: true } }, { skipDbSync: true });
   const unqualified = { ...conv(), ai_call_status: 'offered', ai_call_qualified: false };
   answers = [{ reply_text: 'تم تأكيد موعدك', book_start: `${tomorrow} 12:00`, buying_probability: 95 }];
   const r = await ai.generateReply(unqualified, 'بكرا الساعة 12 مناسب');
@@ -82,9 +83,19 @@ test('chat cannot show times or book when the qualification call has not passed'
   assert.match(r.reply_text, /مكالمة التأهيل/);
   answers = [{ reply_text: 'الأحد 30/11 الساعة 12:00 بناسبك؟', scheduling: true }];
   const indirect = await ai.generateReply(unqualified, 'بدي أحكي مع المهندس');
-  assert.match(indirect.reply_text, /مكالمة التأهيل/);
+  assert.match(indirect.reply_text, /قبل ترتيب موعد المهندس، يرجى إكمال مكالمة صوتية/);
   assert.doesNotMatch(indirect.reply_text, /\d{1,2}:\d{2}|\d{1,2}\/\d{1,2}/, 'model-proposed dates are stripped before qualification');
   assert.equal(calls.filter(c => /calendar\/v3/.test(c.url)).length, 0, 'the indirect request still does not read Calendar');
+});
+
+test('with the qualification call switched off, a new customer sees real times and can book', async () => {
+  storage.updateSettings({ ai_call: { enabled: false } }, { skipDbSync: true });
+  const fresh = { ...conv(), ai_call_status: null, ai_call_qualified: null };
+  answers = [{ reply_text: 'تمام', book_start: `${tomorrow} 12:00`, buying_probability: 80 }];
+  const r = await ai.generateReply(fresh, 'بدي موعد مع المهندس بكرا الساعة 12');
+  assert.equal(inserted.length, 1);
+  assert.match(r.reply_text, /تم تأكيد موعد استشارتك/);
+  assert.doesNotMatch(r.reply_text, /مكالمة التأهيل|رابط المكالمة/);
 });
 
 test('concurrent bookings of one slot serialize and only one event is created', async () => {

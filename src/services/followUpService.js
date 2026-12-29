@@ -51,8 +51,10 @@ class FollowUpService {
     return new Date(now + cfg.afterHours * 3600 * 1000).toISOString();
   }
 
-  findCandidates(now = Date.now()) {
+  // minHours: how long the silence must be (the automatic wait, unless the owner asks sooner).
+  findCandidates(now = Date.now(), { minHours } = {}) {
     const cfg = this.getConfig();
+    const from = minHours ?? cfg.afterHours;
     const threshold = this.handoffThreshold();
     const out = [];
     for (const conv of storageService.getConversations()) {
@@ -63,7 +65,7 @@ class FollowUpService {
       const lastCustomer = [...msgs].reverse().find(m => m.sender === 'customer');
       if (!lastCustomer) continue;
       const silentHours = (now - new Date(lastCustomer.created_at).getTime()) / 3600000;
-      if (silentHours < cfg.afterHours || silentHours > WINDOW_HOURS) continue;
+      if (silentHours < from || silentHours > WINDOW_HOURS) continue;
       const prob = Number(conv.interest_score) || 0;
       if (prob < cfg.minProbability || prob >= threshold) continue;
       if ((conv.follow_up_count || 0) >= cfg.maxPerCustomer) continue;
@@ -105,11 +107,22 @@ class FollowUpService {
   async runOnce(getAdapter, { ignoreHours = false } = {}) {
     const cfg = this.getConfig();
     if (!cfg.enabled) return { sent: 0, reason: 'disabled' };
+    // The bot is switched off: nobody would answer the customer who replies.
+    if (storageService.getSettings().bot?.auto_reply === false) return { sent: 0, reason: 'bot is off' };
     if (!ignoreHours && !businessHours.canSendProactive()) return { sent: 0, reason: 'outside hours' };
     const [candidate] = this.findCandidates();
     if (!candidate) return { sent: 0, reason: 'no candidates' };
-    const { conv, lastCustomer } = candidate;
+    return this._send(candidate, getAdapter);
+  }
 
+  /** One customer, now, because the owner asked. The same rules apply, except the wait and the hours. */
+  async sendTo(convId, getAdapter, { minHours } = {}) {
+    const candidate = this.findCandidates(Date.now(), { minHours }).find(c => c.conv.id === convId);
+    if (!candidate) return { sent: 0, reason: 'no longer a candidate' };
+    return this._send(candidate, getAdapter);
+  }
+
+  async _send({ conv, lastCustomer }, getAdapter) {
     const adapter = getAdapter(conv);
     if (!adapter) return { sent: 0, reason: 'no adapter' };
     // Channel not connected (e.g. WhatsApp QR disconnected) → try again later, don't burn the follow-up.

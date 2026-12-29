@@ -30,6 +30,7 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="forms.css">
   <link rel="stylesheet" href="dashboard.css">
+  <link rel="stylesheet" href="autopilot.css">
   <!-- Font Awesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -55,15 +56,22 @@
 
       <nav class="nav-scroll" aria-label="Navigation">
         <ul class="nav-links">
-          <li class="nav-item active" data-tab="home" title="Home" role="button" tabindex="0">
-            <span class="nav-icon-wrap"><i class="fa-solid fa-house"></i></span>
-            <span class="nav-label">Home</span>
+          <li class="nav-group-label" aria-hidden="true">Today</li>
+          <li class="nav-item active" data-tab="home" title="Week" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-regular fa-calendar"></i></span>
+            <span class="nav-label">Week</span>
           </li>
-          <li class="nav-item" data-tab="inbox" title="Conversations" role="button" tabindex="0">
+          <li class="nav-item" data-tab="new" title="New customers" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-solid fa-inbox"></i></span>
+            <span class="nav-label">New customers</span>
+            <span class="nav-badge no-i18n" id="nav-new-count" style="display: none;"></span>
+          </li>
+          <li class="nav-item" data-tab="inbox" title="Messages" role="button" tabindex="0">
             <span class="nav-icon-wrap"><i class="fa-regular fa-comment"></i></span>
-            <span class="nav-label">Conversations</span>
-            <span class="nav-badge no-i18n" id="nav-inbox-count" style="display: none;">0</span>
+            <span class="nav-label">Messages</span>
+            <span class="nav-badge no-i18n" id="nav-inbox-count" style="display: none;"></span>
           </li>
+          <li class="nav-group-label" aria-hidden="true">Work</li>
           <li class="nav-item" data-tab="crm" title="Customers" role="button" tabindex="0">
             <span class="nav-icon-wrap"><i class="fa-solid fa-user-group"></i></span>
             <span class="nav-label">Customers</span>
@@ -80,24 +88,45 @@
             <span class="nav-icon-wrap"><i class="fa-solid fa-bullhorn"></i></span>
             <span class="nav-label">Marketing</span>
           </li>
+          <li class="nav-group-label" aria-hidden="true">Money</li>
+          <li class="nav-item" data-tab="owed" hidden title="Owed to you" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-solid fa-coins"></i></span>
+            <span class="nav-label">Owed to you</span>
+            <span class="nav-badge no-i18n" id="nav-owed-count" style="display: none;"></span>
+          </li>
+          <li class="nav-item" data-tab="payments" title="Payments" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-regular fa-credit-card"></i></span>
+            <span class="nav-label">Payments</span>
+          </li>
+          <li class="nav-item" data-tab="sales" title="Reports" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-solid fa-chart-simple"></i></span>
+            <span class="nav-label">Reports</span>
+          </li>
+          <li class="nav-group-label" aria-hidden="true">Runs itself</li>
+          <li class="nav-item" data-tab="automations" title="Automations" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-solid fa-bolt"></i></span>
+            <span class="nav-label">Automations</span>
+            <span class="nav-badge no-i18n" id="nav-auto-count" style="display: none;"></span>
+          </li>
           <li class="nav-item" data-tab="knowledge" title="Bot knowledge" role="button" tabindex="0">
             <span class="nav-icon-wrap"><i class="fa-solid fa-book-open"></i></span>
             <span class="nav-label">Bot knowledge</span>
           </li>
-          <li class="nav-item" data-tab="settings" title="Settings" role="button" tabindex="0">
-            <span class="nav-icon-wrap"><i class="fa-solid fa-sliders"></i></span>
-            <span class="nav-label">Settings</span>
-          </li>
         </ul>
       </nav>
 
-      <div class="sidebar-footer">
-        <div class="system-status-card">
-          <div class="system-status">
-            <div class="status-dot" id="bot-live-dot"></div>
-            <span id="bot-live-label">Checking the connections...</span>
-          </div>
+      <div class="owner">
+        <div class="owner-menu" id="owner-menu" hidden>
+          <div id="owner-switches"></div>
+          <button type="button" id="owner-test-bot"><i class="fa-solid fa-flask"></i> <span>Test the bot</span></button>
+          <button type="button" data-goto="settings"><i class="fa-solid fa-sliders"></i> <span>Settings</span></button>
         </div>
+        <button type="button" class="owner-card" id="owner-card" aria-expanded="false" aria-controls="owner-menu">
+          <span class="initials no-i18n" id="owner-initials"></span>
+          <span class="owner-text"><strong class="no-i18n" id="owner-name"></strong>
+            <span><span class="status-dot" id="bot-live-dot"></span><span id="bot-live-label">Checking the connections...</span></span></span>
+          <i class="fa-solid fa-gear" aria-hidden="true"></i>
+        </button>
       </div>
     </aside>
 
@@ -105,10 +134,10 @@
 
     <!-- PHONE TAB BAR -->
     <nav class="tabbar" id="tabbar" aria-label="Navigation">
-      <button type="button" class="tab active" data-tab="home"><i class="fa-solid fa-house"></i><span>Home</span></button>
-      <button type="button" class="tab" data-tab="inbox"><i class="fa-regular fa-comment"></i><span>Conversations</span></button>
+      <button type="button" class="tab active" data-tab="home"><i class="fa-regular fa-calendar"></i><span>Week</span></button>
+      <button type="button" class="tab" data-tab="inbox"><i class="fa-regular fa-comment"></i><span>Messages</span></button>
       <button type="button" class="tab" data-tab="crm"><i class="fa-solid fa-user-group"></i><span>Customers</span></button>
-      <button type="button" class="tab" data-tab="marketing"><i class="fa-solid fa-bullhorn"></i><span>Marketing</span></button>
+      <button type="button" class="tab" data-tab="automations"><i class="fa-solid fa-bolt"></i><span>Automations</span></button>
       <button type="button" class="tab" id="tab-more" aria-expanded="false" aria-controls="more-menu"><i class="fa-solid fa-ellipsis"></i><span>More</span></button>
     </nav>
     <dialog id="payment-dialog" class="pay-dialog" aria-labelledby="payment-title">
@@ -129,6 +158,11 @@
 
   <div class="more-backdrop" id="more-backdrop"></div>
     <div class="more-menu" id="more-menu" role="menu">
+      <button type="button" role="menuitem" data-more="new"><i class="fa-solid fa-inbox"></i><span>New customers</span></button>
+      <button type="button" role="menuitem" data-more="owed" hidden><i class="fa-solid fa-coins"></i><span>Owed to you</span></button>
+      <button type="button" role="menuitem" data-more="payments"><i class="fa-regular fa-credit-card"></i><span>Payments</span></button>
+      <button type="button" role="menuitem" data-more="sales"><i class="fa-solid fa-chart-simple"></i><span>Reports</span></button>
+      <button type="button" role="menuitem" data-more="marketing"><i class="fa-solid fa-bullhorn"></i><span>Marketing</span></button>
       <button type="button" role="menuitem" data-more="comments"><i class="fa-regular fa-comment-dots"></i><span>Comments &amp; reels</span></button>
       <button type="button" role="menuitem" data-more="forms"><i class="fa-regular fa-rectangle-list"></i><span>Forms</span></button>
       <button type="button" role="menuitem" data-more="knowledge"><i class="fa-solid fa-book-open"></i><span>Bot knowledge</span></button>
@@ -143,6 +177,7 @@
         <div class="top-navbar-title">
           <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu"><i class="fa-solid fa-bars"></i></button>
           <img src="/brand/atlead-logo.png" alt="atlead." class="topbar-logo">
+          <p id="current-day" class="no-i18n"></p>
           <h2 id="current-tab-title" class="no-i18n">Home</h2>
         </div>
 
@@ -167,77 +202,56 @@
 
       <!-- 0. HOME -->
       <section class="view-panel active" id="view-home">
-        <div class="home-bar">
-          <label class="home-search">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="search" id="home-search" placeholder="Find a customer or number" autocomplete="off">
-          </label>
-          <div class="home-search-results" id="home-search-results" hidden></div>
-          <div class="home-bar-actions">
-            <button type="button" class="btn btn-secondary" id="home-test-bot"><i class="fa-solid fa-flask"></i> <span>Test the bot</span></button>
-            <button type="button" class="btn btn-primary" id="home-new-post"><i class="fa-solid fa-plus"></i> <span>New post</span></button>
-          </div>
-        </div>
-
-        <section class="home-sales" aria-labelledby="home-sales-title">
-          <div class="home-sales-head">
-            <h1 class="home-title" id="home-sales-title">Sales</h1>
-            <button type="button" class="btn btn-secondary btn-sm" id="home-add-payment">Record a payment</button>
-          </div>
-          <div id="home-sales-body" class="no-i18n"></div>
-        </section>
-
-        <div class="home-cols">
-          <section class="home-waiting" aria-labelledby="home-title">
-            <h2 id="home-title" class="home-title no-i18n"></h2>
-            <p id="home-sub" class="page-lede no-i18n"></p>
-            <ul id="home-waiting" class="home-list"></ul>
+        <header class="lead-row no-i18n" id="home-head"></header>
+        <div class="week no-i18n" id="home-week"></div>
+        <div class="home-grid">
+          <section aria-labelledby="home-new-title">
+            <div class="sec-head"><h2 id="home-new-title">New customers</h2></div>
+            <div class="sheet"><ul id="home-new" class="people no-i18n"></ul></div>
           </section>
-          <div class="home-side">
-            <section>
-              <h3 class="panel-title">Today's appointments</h3>
-              <ul id="home-appointments" class="home-appts"></ul>
-            </section>
-            <section>
-              <h3 class="panel-title">Customers</h3>
+          <section aria-labelledby="home-money-title">
+            <div class="sec-head"><h2 id="home-money-title">Paid in this month</h2></div>
+            <div class="sheet no-i18n" id="home-money"></div>
+            <div class="sec-head"><h2 class="no-i18n" id="home-owed-title"></h2><b class="num no-i18n" id="home-owed-total"></b></div>
+            <div class="sheet"><ul id="home-owed" class="people no-i18n"></ul></div>
+          </section>
+          <section aria-labelledby="home-runs-title">
+            <div class="sec-head"><h2 id="home-runs-title">Runs itself</h2></div>
+            <div class="sheet"><ul id="home-feed" class="feed no-i18n"></ul></div>
+            <div class="sheet"><ul id="home-switches" class="switches no-i18n"></ul></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- NEW CUSTOMERS, OWED TO YOU, PAYMENTS -->
+      <section class="view-panel no-i18n" id="view-new"></section>
+      <section class="view-panel no-i18n" id="view-owed"></section>
+      <section class="view-panel no-i18n" id="view-payments"></section>
+
+      <!-- REPORTS -->
+      <section class="view-panel" id="view-sales">
+        <div class="sheet">
+          <section class="home-sales" aria-labelledby="home-sales-title">
+            <div class="home-sales-head">
+              <h1 class="home-title" id="home-sales-title">Income</h1>
+              <button type="button" class="btn btn-secondary btn-sm" id="home-add-payment">Record a payment</button>
+            </div>
+            <div id="home-sales-body" class="no-i18n"></div>
+          </section>
+        </div>
+        <div class="sheet">
+          <h2 class="panel-title">Customers</h2>
               <dl class="home-figures">
                 <div><dt>New conversations this week</dt><dd id="home-stat-new" class="num no-i18n">0</dd></div>
                 <div><dt>Close to buying (75% or more)</dt><dd id="home-stat-hot" class="num no-i18n">0</dd></div>
                 <div><dt>With an agent</dt><dd id="home-stat-ready" class="num no-i18n">0</dd></div>
                 <div><dt>Purchased since the start</dt><dd id="home-stat-won" class="num no-i18n">0</dd></div>
               </dl>
-            </section>
-            <section>
-              <div class="panel-head">
-                <h3 class="panel-title">Connections</h3>
-                <button type="button" class="btn-link" data-goto="settings">Manage</button>
-              </div>
-            <div class="home-chips">
-            <div class="status-chip info" id="pill-meta" title="Meta connection (Facebook &amp; Instagram)">
-              <span class="status-indicator"></span>
-              <i class="fa-brands fa-meta"></i>
-              <span>Meta API</span>
-            </div>
-            <div class="status-chip success" id="pill-whatsapp" title="WhatsApp connection">
-              <span class="status-indicator"></span>
-              <i class="fa-brands fa-whatsapp"></i>
-              <span>WhatsApp</span>
-            </div>
-            <div class="status-chip warning" id="pill-supabase" title="Supabase database status">
-              <span class="status-indicator"></span>
-              <i class="fa-solid fa-database"></i>
-              <span>Supabase</span>
-            </div>
-            <div class="status-chip info" id="pill-sheets" title="Google Sheets connection">
-              <span class="status-indicator"></span>
-              <i class="fa-solid fa-table"></i>
-              <span>Google Sheets</span>
-            </div>
-          </div>
-            </section>
-          </div>
         </div>
       </section>
+
+      <!-- AUTOMATIONS -->
+      <section class="view-panel no-i18n" id="view-automations"></section>
 
       <!-- 1. INBOX TAB (Omnichannel Inbox) -->
       <section class="view-panel" id="view-inbox">
@@ -1706,6 +1720,7 @@
 
   <script src="i18n.js"></script>
   <script src="app.js"></script>
+  <script src="autopilot.js"></script>
   <script src="dashboard.js"></script>
   <script src="marketing.js"></script>
   <script src="reels.js"></script>

@@ -709,6 +709,12 @@ class MetaService {
     const cfg = metaConfig();
     const comment = storageService.getCommentByCommentId(commentId);
     if (!comment || comment.status === 'done') return;
+    // The comments automation is switched off: the comment is kept, nothing is sent.
+    if (cfg.comments_paused) {
+      const kept = storageService.saveComment({ comment_id: commentId, status: 'skipped', processed_at: new Date().toISOString() });
+      await supabaseService.saveComment(kept);
+      return kept;
+    }
 
     // A keyword rule (set by the owner on the Reels page) wins over the AI analysis (and is sent even after a handoff: the customer asked for it).
     const rules = require('./commentRules');

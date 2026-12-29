@@ -31,23 +31,6 @@
 
   // ---------------- Home
   let homeLeads = [];
-  const HOME_LIMIT = 6;
-
-  function duration(iso) {
-    const minutes = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000));
-    const [value, unit] = minutes < 60 ? [minutes, 'minute'] : minutes < 1440 ? [Math.round(minutes / 60), 'hour'] : [Math.round(minutes / 1440), 'day'];
-    return new Intl.NumberFormat(uiLocale(), { style: 'unit', unit, unitDisplay: 'long' }).format(value);
-  }
-
-  function waitingTitle(n) {
-    const mark = (text) => `<mark>${text}</mark>`;
-    if (!n) return tr(`Nobody is ${mark('waiting for you')}`, `ما في حدا ${mark('بانتظار ردّك')}`);
-    const who = n === 1 ? 'عميل واحد' : n === 2 ? 'عميلين' : n <= 10 ? `${n} عملاء` : `${n} عميل`;
-    return tr(
-      `${n} customer${n === 1 ? ' is' : 's are'} ${mark('waiting for you now')}`,
-      `عندك ${who} ${mark('بانتظار ردّك الآن')}`
-    );
-  }
 
   // ---------------- Sales: money recorded for customers who came through the conversations
   const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -287,37 +270,22 @@
   });
   $('home-add-payment')?.addEventListener('click', () => openPayment());
 
+  // Language, theme, bot test and settings: behind the owner's name on computers, in the top bar on phones.
+  const ownerCard = $('owner-card');
+  const setOwner = (open) => { $('owner-menu').hidden = !open; ownerCard.setAttribute('aria-expanded', String(open)); };
+  ownerCard.addEventListener('click', () => setOwner($('owner-menu').hidden));
+  document.addEventListener('click', (e) => { if (!e.target.closest('.owner') || e.target.closest('.owner-menu > button')) setOwner(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('owner-menu').hidden) { setOwner(false); ownerCard.focus(); } });
+  $('owner-test-bot').addEventListener('click', () => $('btn-open-simulator')?.click());
+  const phone = window.matchMedia('(max-width: 900px)');
+  const switches = document.querySelector('.top-navbar-actions');
+  const placeSwitches = () => (phone.matches ? document.querySelector('.top-navbar') : $('owner-switches')).append(switches);
+  phone.addEventListener('change', placeSwitches);
+  placeSwitches();
+
   window.renderHome = function renderHome() {
     const waiting = conversations.filter(needsAgent)
       .sort((a, b) => (Number(b.interest_score) || 0) - (Number(a.interest_score) || 0));
-
-    $('home-title').innerHTML = waitingTitle(waiting.length);
-    $('home-sub').textContent = waiting.length
-      ? tr('The bot qualified them and prepared a summary. Closest to buying first.', 'البوت أهّلهم وجهّز ملخصهم. الأقرب للشراء أولاً.')
-      : tr('The bot is handling the conversations. Customers who need you will appear here.', 'البوت ماسك المحادثات. أي عميل بحاجتك رح يظهر هون.');
-
-    const list = $('home-waiting');
-    list.innerHTML = waiting.slice(0, HOME_LIMIT).map((c) => {
-      const lead = homeLeads.find(l => l.conversation_id === c.id);
-      const channel = conversationChannel(c);
-      const last = c.messages?.[c.messages.length - 1]?.content;
-      const reason = c.handoff_reason || lead?.customer_summary || c.identified_problem || last || '';
-      return `
-        <li class="no-i18n">
-          <div class="home-who">
-            <div class="home-who-top">
-              <strong class="bidi-text">${esc(c.customer_name || tr('Potential customer', 'عميل محتمل'))}</strong>
-              <span>${esc(channelName(channel))}</span>
-              <span>${esc(tr(`${Number(c.interest_score) || 0}% likely to buy`, `احتمال شرائه ${Number(c.interest_score) || 0}%`))}</span>
-            </div>
-            <p class="bidi-text">${esc(reason)}</p>
-          </div>
-          <span class="home-since">${esc(duration(c.handoff_at))}</span>
-          <button type="button" class="btn btn-secondary btn-sm" data-home-open="${esc(c.id)}">${esc(tr('Open conversation', 'افتح المحادثة'))}</button>
-        </li>`;
-    }).join('') + (waiting.length > HOME_LIMIT
-      ? `<li class="home-more"><button type="button" class="btn-link no-i18n" data-home-all>${esc(tr(`Show all ${waiting.length}`, `شوف الكل (${waiting.length})`))}</button></li>`
-      : '');
 
     const real = conversations.filter(c => !isSimulator(conversationChannel(c)));
     const leads = homeLeads.filter(l => !isSimulator(l.channel));
@@ -328,15 +296,7 @@
 
     renderSales(leads);
 
-    const today = new Date().toDateString();
-    const appts = real.filter(c => c.appointment_at && new Date(c.appointment_at).toDateString() === today)
-      .sort((a, b) => Date.parse(a.appointment_at) - Date.parse(b.appointment_at));
-    $('home-appointments').innerHTML = appts.map(c => `
-      <li class="no-i18n">
-        <span class="num">${esc(formatTime(c.appointment_at))}</span>
-        <button type="button" class="bidi-text" data-home-open="${esc(c.id)}">${esc(c.customer_name || tr('Potential customer', 'عميل محتمل'))}</button>
-        ${/^https?:\/\//i.test(c.appointment_link || '') ? `<a href="${esc(c.appointment_link)}" target="_blank" rel="noopener">${esc(tr('Meeting link', 'رابط الاجتماع'))}</a>` : ''}
-      </li>`).join('') || `<li class="home-none no-i18n">${esc(tr('No appointments today.', 'ما في مواعيد اليوم.'))}</li>`;
+    window.renderDay?.({ waiting, real, leads });
   };
 
   async function loadHomeLeads() {
@@ -348,48 +308,18 @@
 
   window.homeOpen = async function homeOpen() {
     renderHome();
-    await Promise.all([loadConversations(), loadHomeLeads()]);
+    await Promise.all([loadConversations(), loadHomeLeads(), window.loadDay?.()]);
     renderHome();
   };
 
-  $('view-home')?.addEventListener('click', (e) => {
+  document.addEventListener('click', (e) => {
     const open = e.target.closest('[data-home-open]');
     if (open) return openConversation(open.dataset.homeOpen);
     if (e.target.closest('[data-pay-missing]')) {
       const lead = homeLeads.find(l => !isSimulator(l.channel) && purchaseStatus(l) === 'won' && !leadPaid(l));
       return openPayment(lead?.id);
     }
-    if (e.target.closest('[data-home-all]')) {
-      switchTab('inbox');
-      document.querySelector('.filter-chip[data-filter="waiting"]')?.click();
-    }
   });
-  $('home-test-bot')?.addEventListener('click', () => $('btn-open-simulator')?.click());
-  $('home-new-post')?.addEventListener('click', () => { switchTab('marketing'); $('mk-btn-new-plan')?.focus(); });
-
-  const homeSearch = $('home-search');
-  const homeResults = $('home-search-results');
-  const renderHomeSearch = () => {
-    const q = homeSearch.value.trim().toLowerCase();
-    homeResults.hidden = !q;
-    if (!q) return;
-    const hits = conversations.filter(c => [c.customer_name, c.customer_phone, c.customer_handle]
-      .some(v => String(v || '').toLowerCase().includes(q))).slice(0, 8);
-    homeResults.innerHTML = hits.map(c => `
-      <button type="button" class="no-i18n" data-home-open="${esc(c.id)}">
-        <strong class="bidi-text">${esc(c.customer_name || tr('Potential customer', 'عميل محتمل'))}</strong>
-        <span dir="ltr">${esc(c.customer_phone || c.customer_handle || channelName(conversationChannel(c)))}</span>
-      </button>`).join('') || `<p class="no-i18n">${esc(tr('No customer matches this search', 'ما في عميل بهالاسم أو الرقم'))}</p>`;
-  };
-  homeSearch?.addEventListener('input', renderHomeSearch);
-  homeSearch?.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { homeSearch.value = ''; renderHomeSearch(); }
-    if (e.key === 'Enter') homeResults.querySelector('[data-home-open]')?.click();
-  });
-  document.addEventListener('click', (e) => {
-    if (homeResults && !e.target.closest('.home-bar')) homeResults.hidden = true;
-  });
-
   // ---------------- Customers: table or stages
   const CRM_VIEW_KEY = 'atlead_crm_view';
   function setCrmView(view) {
@@ -498,7 +428,7 @@
     }
     const live = rows.some(c => ['whatsapp', 'meta'].includes(c.key) && c.on);
     $('bot-live-dot')?.classList.toggle('is-off', !live);
-    if ($('bot-live-label')) $('bot-live-label').textContent = live ? tr('The bot is on and replying', 'البوت شغّال ويرد الآن') : tr('No channel is connected yet', 'ما في قناة مربوطة لسا');
+    if ($('bot-live-label')) $('bot-live-label').textContent = live ? tr('Bot is replying', 'البوت بيرد') : tr('No channel yet', 'ما في قناة مربوطة');
   };
   $('conn-rows')?.addEventListener('click', (e) => {
     const key = e.target.closest('[data-conn-open]')?.dataset.connOpen;
@@ -766,10 +696,6 @@
     }
   });
   $('kb-test-full')?.addEventListener('click', () => $('btn-open-simulator')?.click());
-
-  window.addEventListener('atlead:langchange', () => {
-    if (currentTab === 'home') renderHomeSearch();
-  });
 
   // app.js loads the conversations on start and then draws Home; the customers come from here.
   loadHomeLeads().then(renderHome);

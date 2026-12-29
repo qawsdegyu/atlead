@@ -278,6 +278,28 @@ router.get('/follow-ups/preview', (req, res) => {
   res.json({ success: true, candidates: list });
 });
 
+// --- WHAT ATLEAD DOES BY ITSELF (the week and Automations pages) ---
+router.get('/autopilot', (req, res) => {
+  res.json({ success: true, ...require('../services/autopilotService').overview() });
+});
+
+router.post('/autopilot/follow-up', (req, res) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+    const queued = require('../services/autopilotService').followUp(ids, require('../services/schedulerService').getAdapter);
+    res.json({ success: true, queued });
+  } catch (e) { res.status(400).json({ success: false, message: e.message }); }
+});
+
+router.post('/autopilot/:key', (req, res) => {
+  if (typeof req.body?.on !== 'boolean') return res.status(400).json({ success: false, message: 'القيمة لازم تكون تشغيل أو إيقاف' });
+  try {
+    const on = require('../services/autopilotService').set(req.params.key, req.body.on);
+    if (!on) return res.status(404).json({ success: false, message: 'هذه الخاصية غير موجودة' });
+    res.json({ success: true, on });
+  } catch (e) { res.status(400).json({ success: false, message: e.message }); }
+});
+
 router.get('/team', (req, res) => {
   res.json({ success: true, team: crmService.getTeam() });
 });

@@ -162,6 +162,8 @@ function getBotConfig() {
 }
 
 
+const autoReplyOn = () => storageService.getSettings().bot?.auto_reply !== false;
+
 class ReplyEngine {
   constructor() {
     this.pending = new Map(); // convId -> { timer, typingTimer, adapter, running, rerun }
@@ -336,6 +338,9 @@ class ReplyEngine {
       return { success: true, bot_scheduled: false, conversation_id: conv.id };
     }
 
+    // "Answer every message" is switched off: the message waits in the inbox for a person.
+    if (!autoReplyOn()) return { success: true, bot_scheduled: false, conversation_id: conv.id };
+
     this.schedule(conv.id, adapter, customerMsg.id);
     return { success: true, bot_scheduled: true, conversation_id: conv.id, delay_seconds: getBotConfig().delaySeconds };
   }
@@ -404,7 +409,7 @@ class ReplyEngine {
       for (let attempt = 0; attempt < 5; attempt++) {
         if (this.pending.get(convId) !== state) return;
         let conv = storageService.getConversationById(convId);
-        if (!conv || conv.is_bot_active === false) return;
+        if (!conv || conv.is_bot_active === false || !autoReplyOn()) return;
 
         const queued = new Set(state.queuedMessageIds || []);
         const unanswered = queued.size
@@ -631,6 +636,7 @@ class ReplyEngine {
    * 15 minutes and is still unanswered (the 10s timer was lost with the restart).
    */
   resumePending(getAdapter) {
+    if (!autoReplyOn()) return 0;
     const cutoff = Date.now() - 15 * 60 * 1000;
     let count = 0;
     for (const conv of storageService.getConversations()) {

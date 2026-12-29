@@ -654,6 +654,7 @@ ${lines.length ? lines.join('\n') : '- لا توجد أوقات متاحة خل�
 
     const appointment = {
       appointment_at: start.toISOString(),
+      appointment_booked_at: new Date().toISOString(),
       appointment_end: check.end.toISOString(),
       appointment_label: this.label(start, 'ar'),
       appointment_link: link,

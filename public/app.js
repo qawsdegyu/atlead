@@ -115,11 +115,19 @@ document.querySelectorAll('.nav-item').forEach(item => {
   });
 });
 
+// Pages drawn from the same data as the week.
+const HOME_TABS = ['home', 'new', 'owed', 'payments', 'sales'];
+
 function renderTabTitle() {
   const titles = {
-    home: tr('Home', 'الرئيسية'),
-    inbox: tr('Conversations', 'المحادثات'),
+    home: tr('Week', 'الأسبوع'),
+    new: tr('New customers', 'عملاء جداد'),
+    inbox: tr('Messages', 'الرسائل'),
     crm: tr('Customers', 'العملاء'),
+    owed: tr('Owed to you', 'إلك عند الناس'),
+    payments: tr('Payments', 'الدفعات'),
+    sales: tr('Reports', 'التقارير'),
+    automations: tr('Automations', 'الشغل التلقائي'),
     comments: tr('Comments & reels', 'التعليقات والريلز'),
     reels: tr('Comments & reels', 'التعليقات والريلز'),
     forms: tr('Forms', 'النماذج'),
@@ -128,6 +136,7 @@ function renderTabTitle() {
     settings: tr('Settings', 'الإعدادات')
   };
   document.getElementById('current-tab-title').textContent = titles[currentTab] || '';
+  document.getElementById('current-day').textContent = new Date().toLocaleDateString(uiLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
 function switchTab(tab) {
@@ -143,12 +152,13 @@ function switchTab(tab) {
 
   renderTabTitle();
   document.querySelectorAll('.tabbar .tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-  document.getElementById('tab-more')?.classList.toggle('active', ['comments', 'reels', 'forms', 'knowledge', 'settings'].includes(tab));
+  document.getElementById('tab-more')?.classList.toggle('active', ['new', 'owed', 'payments', 'sales', 'marketing', 'comments', 'reels', 'forms', 'knowledge', 'settings'].includes(tab));
   document.body.dataset.tab = tab;
   window.scrollTo(0, 0);
   document.querySelector('.main-content')?.scrollTo?.(0, 0);
 
-  if (tab === 'home') window.homeOpen?.();
+  if (HOME_TABS.includes(tab)) window.homeOpen?.();
+  if (tab === 'automations') window.automationsOpen?.();
   if (tab === 'inbox') {
     loadConversations().then(() => {
       if (currentTab === 'inbox' && activeConvId && !isPhone()) selectConversation(activeConvId);
@@ -188,14 +198,14 @@ function markRead(conv) {
 
 // New messages show up (and the unread number updates) while the inbox is open.
 setInterval(async () => {
-  if (!['inbox', 'home'].includes(currentTab) || document.hidden) return;
+  if (!['inbox', ...HOME_TABS].includes(currentTab) || document.hidden) return;
   try {
     const data = await fetch('/api/conversations').then(r => r.json());
     if (!data.success) return;
     const before = conversations.find(c => c.id === activeConvId);
     const beforeCount = before?.messages?.length || 0;
     conversations = data.conversations;
-    if (currentTab === 'home') { renderConversationList(); window.renderHome?.(); return; }
+    if (HOME_TABS.includes(currentTab)) { renderConversationList(); window.renderHome?.(); return; }
     const now = conversations.find(c => c.id === activeConvId);
     const chatVisible = !isPhone() || document.querySelector('.inbox-layout')?.classList.contains('chat-open');
     if (now && chatVisible && (now.messages?.length || 0) !== beforeCount) {
@@ -1279,7 +1289,7 @@ async function loadSettings() {
       document.getElementById('meta-webhook-url-display').value = `${origin}/webhook/meta`;
       document.getElementById('wa-webhook-url-display').value = `${origin}/webhook/whatsapp`;
 
-      updateNavbarPills(s);
+      window.renderConnections?.(s);
       lastSettings = s;
     }
   } catch (err) {
@@ -1621,52 +1631,6 @@ function escapeHtml(text) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
-}
-
-function updateNavbarPills(s) {
-  if (!s) return;
-  window.renderConnections?.(s);
-  const metaPill = document.getElementById('pill-meta');
-  const waPill = document.getElementById('pill-whatsapp');
-  const supaPill = document.getElementById('pill-supabase');
-  const sheetsPill = document.getElementById('pill-sheets');
-
-  if (s.meta?.page_access_token) {
-    metaPill.className = 'status-chip success';
-    metaPill.innerHTML = `<span class="status-indicator"></span><i class="fa-brands fa-meta"></i> <span>${escapeHtml(tr('Meta connected', 'Meta متصل'))}</span>`;
-  } else {
-    metaPill.className = 'status-chip warning';
-    metaPill.innerHTML = `<span class="status-indicator"></span><i class="fa-brands fa-meta"></i> <span>${escapeHtml(tr('Meta ready to connect', 'Meta جاهز للربط'))}</span>`;
-  }
-
-  if ((s.whatsapp?.mode || 'qr') === 'qr') {
-    waPill.className = s.whatsapp?.qr_connected_number ? 'status-chip success' : 'status-chip warning';
-    waPill.innerHTML = s.whatsapp?.qr_connected_number
-      ? `<span class="status-indicator"></span><i class="fa-brands fa-whatsapp"></i> <span class="no-i18n">WhatsApp +${escapeHtml(s.whatsapp.qr_connected_number)}</span>`
-      : `<span class="status-indicator"></span><i class="fa-brands fa-whatsapp"></i> <span>${escapeHtml(tr('WhatsApp not connected', 'WhatsApp غير مربوط'))}</span>`;
-  } else if (s.whatsapp?.phone_number_id && s.whatsapp?.access_token) {
-    waPill.className = 'status-chip success';
-    waPill.innerHTML = `<span class="status-indicator"></span><i class="fa-brands fa-whatsapp"></i> <span>${escapeHtml(tr('WhatsApp connected', 'WhatsApp متصل'))}</span>`;
-  } else {
-    waPill.className = 'status-chip info';
-    waPill.innerHTML = `<span class="status-indicator"></span><i class="fa-brands fa-whatsapp"></i> <span>${escapeHtml(tr('WhatsApp ready', 'WhatsApp جاهز'))}</span>`;
-  }
-
-  if (s.supabase?.url && (s.supabase?.service_role_key || s.supabase?.anon_key)) {
-    supaPill.className = 'status-chip success';
-    supaPill.innerHTML = `<span class="status-indicator"></span><i class="fa-solid fa-database"></i> <span>${escapeHtml(tr('Supabase connected', 'Supabase متصل'))}</span>`;
-  } else {
-    supaPill.className = 'status-chip info';
-    supaPill.innerHTML = `<span class="status-indicator"></span><i class="fa-solid fa-database"></i> <span>${escapeHtml(tr('Supabase local/active', 'Supabase محلي/نشط'))}</span>`;
-  }
-
-  if (s.google_sheets?.webhook_url || s.google_sheets?.sheet_id) {
-    sheetsPill.className = 'status-chip success';
-    sheetsPill.innerHTML = `<span class="status-indicator"></span><i class="fa-solid fa-table"></i> <span>${escapeHtml(tr('Sheets synced', 'Sheets متزامن'))}</span>`;
-  } else {
-    sheetsPill.className = 'status-chip warning';
-    sheetsPill.innerHTML = `<span class="status-indicator"></span><i class="fa-solid fa-table"></i> <span>${escapeHtml(tr('Sheets not linked', 'Sheets بانتظار الرابط'))}</span>`;
-  }
 }
 
 // Initial Run
@@ -2272,12 +2236,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && cu
 // Re-render dynamic views seamlessly when switching EN ⇄ AR.
 window.addEventListener('atlead:langchange', () => {
   renderTabTitle();
-  if (lastSettings) updateNavbarPills(lastSettings);
+  if (lastSettings) window.renderConnections?.(lastSettings);
   if (currentTab === 'inbox') {
     renderConversationList();
     if (activeConvId) selectConversation(activeConvId);
   }
-  if (currentTab === 'home') window.renderHome?.();
+  if (HOME_TABS.includes(currentTab)) window.renderHome?.();
+  if (currentTab === 'automations') window.renderAutomations?.();
   if (lastLeads && currentTab === 'crm') renderLeadsTable(lastLeads);
   if (lastComments && currentTab === 'comments') renderCommentsTable(lastComments);
   if (lastKnowledge && currentTab === 'knowledge') renderKnowledge(lastKnowledge);

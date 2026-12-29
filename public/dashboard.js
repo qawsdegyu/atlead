@@ -7,7 +7,7 @@
   const esc = escapeHtml;
   const DAY = 864e5;
 
-  const isSimulator = (channel) => channel === 'simulator';
+  const isSimulator = isTestChannel;
 
   // ---------------- Shared switches
   document.addEventListener('click', (e) => {

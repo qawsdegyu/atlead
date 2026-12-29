@@ -213,9 +213,12 @@ function rememberClosed(leads) {
   closedConversations = new Set(leads.filter(l => ['won', 'lost'].includes(purchaseStatus(l))).map(l => l.conversation_id));
 }
 
+// "Test the bot" chats and rehearsal calls (simulator, simulator_call...) are not customers.
+const isTestChannel = (channel) => String(channel || '').startsWith('simulator');
+
 // Handed to the team, and nobody has answered or decided yet.
 function needsAgent(conv) {
-  if (!conv?.handoff_at || closedConversations.has(conv.id) || conversationChannel(conv) === 'simulator') return false;
+  if (!conv?.handoff_at || closedConversations.has(conv.id) || isTestChannel(conversationChannel(conv))) return false;
   if (['approved', 'rejected'].includes(conv.approval_status)) return false;
   return !['human_reply', 'manual', 'approved_handoff'].includes(conv.pause_reason);
 }
@@ -227,7 +230,7 @@ function channelName(channel) {
     facebook_messenger: tr('Messenger', 'ماسنجر'),
     simulator: tr('Test chat', 'محادثة تجريبية'),
     phone: tr('Phone', 'هاتف')
-  }[channel] || channel || '';
+  }[isTestChannel(channel) ? 'simulator' : channel] || channel || '';
 }
 
 function heatName(cls) {

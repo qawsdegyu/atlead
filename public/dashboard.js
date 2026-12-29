@@ -51,48 +51,138 @@
 
   // ---------------- Sales: money recorded for customers who came through the conversations
   const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const MONTHS = 6;
+  let salesRange = 6; // months shown in the charts; 1 = this month, day by day
+  let salesHtml = '';
+
+  // A round top for the axis, and the lines under it.
+  function axisTicks(max) {
+    if (!(max > 0)) return [0];
+    const rough = max / 3;
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map(n => n * power).find(n => n >= rough);
+    return Array.from({ length: Math.ceil(max / step - 1e-9) + 1 }, (_, i) => i * step);
+  }
+
+  const shortNumber = (n) => new Intl.NumberFormat('en-US', n >= 10000 ? { notation: 'compact' } : { maximumFractionDigits: 2 }).format(n);
+
+  function columnChart(points, label) {
+    const ticks = axisTicks(Math.max(...points.map(p => p.value)));
+    const top = ticks[ticks.length - 1] || 1;
+    const best = points.reduce((a, b) => (b.value > a.value ? b : a));
+    // Few columns: every amount is written. Many: only the best day, the rest on hover.
+    const written = (p) => p.value > 0 && (points.length <= 6 || p === best);
+    return `
+      <div class="chart-columns ${points.length > 12 ? 'is-dense' : ''}" tabindex="0" role="group" aria-label="${esc(label)}">
+        <div class="chart-grid" aria-hidden="true">${ticks.map(t => `<span style="bottom: ${(t / top) * 100}%"><b class="num">${esc(shortNumber(t))}</b></span>`).join('')}</div>
+        <ol style="grid-template-columns: repeat(${points.length}, minmax(0, 1fr))">${points.map(p => `
+          <li data-tip="${esc(p.name)}" data-tip-value="${esc(formatMoney(p.value))}">
+            <div>${written(p) ? `<b class="num">${esc(shortNumber(p.value))}</b>` : ''}<i style="height: ${(p.value / top) * 100}%"></i></div>
+            <span>${esc(p.tick)}</span>
+          </li>`).join('')}
+        </ol>
+      </div>
+      <details class="chart-table"><summary>${esc(tr('Show as a table', 'اعرضها كجدول'))}</summary>
+        <table class="sales-table"><tbody>${points.filter(p => p.value || points.length <= 12).map(p => `<tr><td>${esc(p.name)}</td><td class="num">${esc(formatMoney(p.value))}</td></tr>`).join('')}</tbody></table>
+      </details>`;
+  }
+
+  // rows: { name, value, text, tip }
+  function barChart(rows, tone) {
+    const max = Math.max(...rows.map(r => r.value), 1);
+    return `<ul class="chart-bars ${tone}">${rows.map(r => `
+      <li data-tip="${esc(r.name)}" data-tip-value="${esc(r.tip || r.text)}">
+        <span>${esc(r.name)}</span><div><i style="width: ${(r.value / max) * 100}%"></i></div><b class="num">${esc(r.text)}</b>
+      </li>`).join('')}</ul>`;
+  }
 
   function renderSales(leads) {
-    const payments = leads.flatMap(l => (l.payments || []).map(p => ({ ...p, lead: l })))
+    const now = new Date();
+    const monthStart = (back) => new Date(now.getFullYear(), now.getMonth() - back, 1);
+    const from = dayKey(monthStart(salesRange - 1));
+    const before = dayKey(monthStart(salesRange * 2 - 1));
+    const sum = (list) => list.reduce((n, p) => n + p.amount, 0);
+    const all = leads.flatMap(l => (l.payments || []).map(p => ({ ...p, lead: l })))
       .sort((a, b) => b.paid_at.localeCompare(a.paid_at) || b.id.localeCompare(a.id));
+    const payments = all.filter(p => p.paid_at >= from);
+    const contacted = leads.filter(l => l.created_at && dayKey(new Date(l.created_at)) >= from);
+
     const unpaid = leads.filter(l => purchaseStatus(l) === 'won' && !leadPaid(l)).length;
     const missing = unpaid ? `<p class="sales-missing">${esc(tr(
       `${unpaid} customer${unpaid === 1 ? '' : 's'} bought with no amount recorded.`,
       unpaid === 1 ? 'في عميل اشترى وما تسجّل شو دفع.' : unpaid === 2 ? 'في عميلين اشتروا وما تسجّل شو دفعوا.' : `في ${unpaid} ${unpaid <= 10 ? 'عملاء' : 'عميل'} اشتروا وما تسجّل شو دفعوا.`))}
       <button type="button" class="btn-link" data-pay-missing>${esc(tr('Record it', 'سجّل المبلغ'))}</button></p>` : '';
 
-    if (!payments.length) {
-      $('home-sales-body').innerHTML = `<p class="sales-empty">${esc(tr('No payments recorded yet. When a customer pays, record the amount and your income shows here.', 'لسا ما في دفعات مسجلة. لما يدفع عميل، سجّل المبلغ والدخل بيظهر هون.'))}</p>${missing}`;
-      return;
-    }
+    const month = (d, style) => d.toLocaleDateString(uiLocale(), { month: style });
+    const points = salesRange === 1
+      ? Array.from({ length: new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() }, (_, i) => {
+        const key = dayKey(new Date(now.getFullYear(), now.getMonth(), i + 1));
+        return { name: formatDay(key), tick: i % 5 ? '' : String(i + 1), value: sum(payments.filter(p => p.paid_at === key)) };
+      })
+      : Array.from({ length: salesRange }, (_, i) => {
+        const d = monthStart(salesRange - 1 - i);
+        return {
+          name: `${month(d, 'long')} ${d.getFullYear()}`,
+          // Twelve Arabic month names do not fit side by side: use the month's number.
+          tick: salesRange === 12 ? tr(month(d, 'short'), String(d.getMonth() + 1)) : month(d, 'short'),
+          value: sum(payments.filter(p => p.paid_at.startsWith(dayKey(d).slice(0, 7))))
+        };
+      });
 
-    const now = new Date();
-    const months = Array.from({ length: MONTHS }, (_, i) => new Date(now.getFullYear(), now.getMonth() - MONTHS + 1 + i, 1));
-    const sum = (list) => list.reduce((n, p) => n + p.amount, 0);
-    const totals = months.map(m => sum(payments.filter(p => p.paid_at.startsWith(dayKey(m).slice(0, 7)))));
-    const [last, current] = totals.slice(-2);
-    const max = Math.max(...totals, 1);
-    const name = (m, month) => m.toLocaleDateString(uiLocale(), { month });
-    const payers = new Set(payments.map(p => p.lead.id)).size;
+    const ranges = [[1, tr('This month', 'هالشهر')], [6, tr('6 months', '6 شهور')], [12, tr('12 months', '12 شهر')]];
+    const rangeName = { 1: tr('Income this month', 'الدخل هالشهر'), 6: tr('Income in the last 6 months', 'الدخل بآخر 6 شهور'), 12: tr('Income in the last 12 months', 'الدخل بآخر 12 شهر') }[salesRange];
+    const beforeName = { 1: tr('Last month', 'الشهر الماضي'), 6: tr('The 6 months before', 'الستة شهور اللي قبلها'), 12: tr('The 12 months before', 'السنة اللي قبلها') }[salesRange];
+    const chartTitle = salesRange === 1 ? tr('Income by day (JOD)', 'الدخل باليوم (د.أ)') : tr('Income by month (JOD)', 'الدخل بالشهر (د.أ)');
 
-    $('home-sales-body').innerHTML = `
+    // Where it came from: money once there is some, customers until then.
+    const byChannel = (list, channelOf, amountOf) => {
+      const totals = new Map();
+      list.forEach(x => totals.set(channelName(channelOf(x)), (totals.get(channelName(channelOf(x))) || 0) + amountOf(x)));
+      return [...totals].map(([name, value]) => ({ name: name || tr('Other', 'غير ذلك'), value })).sort((a, b) => b.value - a.value);
+    };
+    const channels = payments.length
+      ? byChannel(payments, p => p.lead.channel, p => p.amount).map(r => ({ ...r, text: formatMoney(r.value) }))
+      : byChannel(contacted, l => l.channel, () => 1).map(r => ({ ...r, text: String(r.value) }));
+
+    // Each step is part of the one before it.
+    const bought = contacted.filter(l => purchaseStatus(l) === 'won').length;
+    const close = contacted.filter(l => purchaseStatus(l) === 'won' || l.classification === 'Hot' || Number(l.buying_probability) >= 75).length;
+    const share = (n) => tr(`${n} (${Math.round((n / contacted.length) * 100)}% of those contacted)`, `${n} (${Math.round((n / contacted.length) * 100)}% من اللي تواصلنا معهم)`);
+    const steps = [[tr('Contacted', 'تواصلنا معهم'), contacted.length], [tr('Close to buying', 'قريبين من الشراء'), close], [tr('Bought', 'اشتروا'), bought]]
+      .map(([name, value]) => ({ name, value, text: String(value), tip: share(value) }));
+    const nobody = `<p class="sales-empty">${esc(tr('No new customers in this period.', 'ما في عملاء جداد بهالفترة.'))}</p>`;
+
+    const html = `
+      <div class="seg sales-range" role="group" aria-label="${esc(tr('Period', 'الفترة'))}">${ranges.map(([n, name]) =>
+        `<button type="button" data-sales-range="${n}" aria-pressed="${n === salesRange}" class="${n === salesRange ? 'active' : ''}">${esc(name)}</button>`).join('')}</div>
       <div class="sales-top">
         <div class="sales-now">
-          <span>${esc(tr(`Income in ${name(now, 'long')}`, `الدخل بشهر ${name(now, 'long')}`))}</span>
-          <strong class="num">${esc(formatMoney(current))}</strong>
+          <span>${esc(rangeName)}</span>
+          <strong>${esc(formatMoney(sum(payments)))}</strong>
           <dl>
-            <div><dt>${esc(tr('Last month', 'الشهر الماضي'))}</dt><dd class="num">${esc(formatMoney(last))}</dd></div>
-            <div><dt>${esc(tr('Since the start', 'من البداية'))}</dt><dd class="num">${esc(formatMoney(sum(payments)))}</dd></div>
-            <div><dt>${esc(tr('Customers who paid', 'عملاء دفعوا'))}</dt><dd class="num">${payers}</dd></div>
+            <div><dt>${esc(beforeName)}</dt><dd class="num">${esc(formatMoney(sum(all.filter(p => p.paid_at >= before && p.paid_at < from))))}</dd></div>
+            <div><dt>${esc(tr('Customers who paid', 'عملاء دفعوا'))}</dt><dd class="num">${new Set(payments.map(p => p.lead.id)).size}</dd></div>
+            <div><dt>${esc(tr('Since the start', 'من البداية'))}</dt><dd class="num">${esc(formatMoney(sum(all)))}</dd></div>
           </dl>
         </div>
-        <ol class="sales-months" aria-label="${esc(tr('Income by month', 'الدخل حسب الشهر'))}">${months.map((m, i) => `
-          <li title="${esc(`${name(m, 'long')}: ${formatMoney(totals[i])}`)}"><b class="num">${esc(new Intl.NumberFormat('en-US').format(totals[i]))}</b><i style="height: ${Math.round((totals[i] / max) * 110)}px" class="${i === MONTHS - 1 ? 'is-now' : ''}"></i><span>${esc(name(m, 'short'))}</span></li>`).join('')}
-        </ol>
+        <section class="chart">
+          <h3>${esc(chartTitle)}</h3>
+          ${payments.length ? columnChart(points, chartTitle) : `<div class="chart-none"><p>${esc(all.length
+            ? tr('No payments in this period.', 'ما في دفعات بهالفترة.')
+            : tr('No payments recorded yet. When a customer pays, record the amount and the chart starts here.', 'لسا ما في دفعات مسجلة. لما يدفع عميل، سجّل المبلغ والرسم بيبدأ هون.'))}</p></div>`}
+        </section>
       </div>
       ${missing}
-      <table class="sales-table">
+      <div class="sales-pair">
+        <section class="chart">
+          <h3>${esc(payments.length ? tr('Income by channel', 'الدخل حسب القناة') : tr('Customers contacted, by channel', 'العملاء اللي تواصلنا معهم، حسب القناة'))}</h3>
+          ${channels.length ? barChart(channels, payments.length ? 'is-money' : '') : nobody}
+        </section>
+        <section class="chart">
+          <h3>${esc(tr('From first message to sale', 'من أول رسالة للبيع'))}</h3>
+          ${contacted.length ? barChart(steps, '') : nobody}
+        </section>
+      </div>
+      ${payments.length ? `<table class="sales-table">
         <caption>${esc(tr('Latest payments', 'آخر الدفعات'))}</caption>
         <tbody>${payments.slice(0, 5).map(p => `
           <tr>
@@ -101,8 +191,61 @@
             <td>${esc(formatDay(p.paid_at))}</td>
             <td class="num">${esc(formatMoney(p.amount))}</td>
           </tr>`).join('')}</tbody>
-      </table>`;
+      </table>` : ''}`;
+    // Home refreshes on its own: leave the charts alone when nothing changed.
+    if (html === salesHtml) return;
+    salesHtml = html;
+    hideTip();
+    $('home-sales-body').innerHTML = html;
   }
+
+  // One tooltip for every chart: mouse, touch, or arrow keys on the income chart.
+  const tip = document.createElement('div');
+  tip.className = 'chart-tip no-i18n';
+  tip.hidden = true;
+  tip.append(document.createElement('b'), document.createElement('span'));
+  $('home-sales-body').after(tip);
+  function hideTip() {
+    tip.hidden = true;
+    document.querySelectorAll('[data-tip].is-on').forEach(el => el.classList.remove('is-on'));
+  }
+  function showTip(el) {
+    if (el.classList.contains('is-on')) return;
+    hideTip();
+    el.classList.add('is-on');
+    tip.firstChild.textContent = el.dataset.tipValue;
+    tip.lastChild.textContent = el.dataset.tip;
+    tip.hidden = false;
+    const mark = (el.querySelector('i') || el).getBoundingClientRect();
+    const half = tip.offsetWidth / 2;
+    const x = Math.min(Math.max(mark.left + mark.width / 2, half + 8), document.documentElement.clientWidth - half - 8);
+    tip.style.left = `${x - half}px`;
+    tip.style.top = `${Math.max(8, mark.top - tip.offsetHeight - (el.closest('.chart-columns') ? 28 : 8))}px`;
+  }
+  const salesBody = $('home-sales-body');
+  salesBody.addEventListener('pointerover', (e) => {
+    const el = e.target.closest('[data-tip]');
+    if (el) showTip(el); else hideTip();
+  });
+  salesBody.addEventListener('pointerleave', hideTip);
+  salesBody.addEventListener('focusout', hideTip);
+  document.addEventListener('scroll', hideTip, true);
+  salesBody.addEventListener('keydown', (e) => {
+    const chart = e.target.closest('.chart-columns');
+    if (!chart || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const items = [...chart.querySelectorAll('[data-tip]')];
+    const at = items.findIndex(el => el.classList.contains('is-on'));
+    const forward = (e.key === 'ArrowRight') === (getComputedStyle(chart).direction === 'ltr');
+    showTip(items[at < 0 ? items.length - 1 : Math.min(items.length - 1, Math.max(0, at + (forward ? 1 : -1)))]);
+  });
+  salesBody.addEventListener('click', (e) => {
+    const range = e.target.closest('[data-sales-range]')?.dataset.salesRange;
+    if (!range) return;
+    salesRange = Number(range);
+    renderHome();
+    salesBody.querySelector(`[data-sales-range="${range}"]`).focus();
+  });
 
   const payDialog = $('payment-dialog');
   const payError = (text) => { $('payment-error').textContent = text; $('payment-error').hidden = !text; };

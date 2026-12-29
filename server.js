@@ -203,21 +203,21 @@ const safeNext = (n) => (/^\/(?![/\\])/.test(String(n || '')) ? String(n) : '/')
 const escAttr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const loginPage = (error = '', next = '/') => `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>تسجيل الدخول — atlead</title>
-<link rel="icon" href="/brand/favicon-32.png"><link rel="apple-touch-icon" href="/brand/apple-touch-icon.png"><meta name="theme-color" content="#070506">
-<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px;
-background:radial-gradient(circle at 100% 0%,rgba(253,131,1,.28),transparent 38%),radial-gradient(circle at 0% 100%,rgba(195,62,0,.35),transparent 40%),#070506;color:#f4f4f5;font-family:'IBM Plex Sans Arabic',system-ui,Tahoma,sans-serif}
-.brand{display:flex;align-items:center;gap:18px;direction:ltr}.brand img{width:170px;height:auto}.brand .sep{width:1px;height:46px;background:rgba(255,255,255,.35)}
-.brand .tag{font-size:13px;letter-spacing:.5px;line-height:1.15;color:#fff;text-align:left}.brand .tag b{display:block;font-size:17px;letter-spacing:.3px}
-form{width:min(340px,100%);background:rgba(20,16,17,.86);border:1px solid #2a2223;padding:28px;border-radius:16px;backdrop-filter:blur(10px)}
-h1{font-size:1.15rem;margin:0 0 18px;font-weight:700}label{display:block;font-size:.85rem;margin:14px 0 6px;color:#b4a9a6}
-input{width:100%;padding:12px;border:1px solid #34292a;border-radius:10px;font-size:16px;background:#0d0a0a;color:#f4f4f5}input:focus{outline:none;border-color:#ff6a42;box-shadow:0 0 0 3px rgba(255,106,66,.25)}
-button{margin-top:22px;width:100%;padding:12px;border:0;border-radius:10px;background:linear-gradient(90deg,#ff3d33,#ff6a42,#ff914d);color:#1a0703;font-size:1rem;font-weight:700;cursor:pointer}
-.err{color:#ffb08a;font-size:.9rem;margin-top:12px}</style></head><body>
-<div class="brand"><img src="/brand/atlead-logo.png" alt="atlead."><span class="sep"></span><span class="tag">FROM LEADS<b>TO REVENUE</b></span></div>
-<form method="post" action="/login"><input type="hidden" name="next" value="${escAttr(next)}"><h1>لوحة تحكم atlead</h1>
-<label>اسم المستخدم</label><input name="username" autocomplete="username" value="admin">
-<label>كلمة السر</label><input name="password" type="password" autocomplete="current-password" autofocus>
-${error ? `<div class="err">${error}</div>` : ''}<button type="submit">دخول</button></form></body></html>`;
+<link rel="icon" href="/brand/favicon-32.png"><link rel="apple-touch-icon" href="/brand/apple-touch-icon.png"><meta name="theme-color" content="#FFFFFF">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;background:#fff;color:#18181B;font-family:'IBM Plex Sans Arabic',system-ui,Tahoma,sans-serif}
+main{flex:1 1 420px;display:flex;align-items:center;justify-content:center;padding:48px 24px}form{width:100%;max-width:380px}.logo{width:168px;height:auto;display:block;margin-bottom:28px}
+h1,.cover p{font-weight:600}h1{font-size:24px;line-height:1.5;margin:0 0 6px}.lede{margin:0 0 8px;font-size:16px;color:#52525B}
+label{display:block;font-size:15px;font-weight:500;margin:18px 0 8px}input{width:100%;height:48px;padding:0 16px;border:1px solid #D5D5DB;border-radius:8px;font:inherit;font-size:16px;background:#fff;color:#18181B}
+input:focus-visible,button:focus-visible{outline:2px solid #D8381A;outline-offset:2px}button{margin-top:26px;width:100%;height:48px;border:0;border-radius:8px;background:#D8381A;color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer}button:hover{background:#BF2F14}
+.err{margin-top:16px;padding:12px 14px;border-radius:10px;background:#FDECEA;color:#9B1C1C;font-size:15px}
+.cover{flex:1.2 1 460px;position:relative;overflow:hidden;background:#A8551F}.cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.cover p{position:relative;margin:0;padding:56px 52px;color:#fff;font-size:36px;line-height:1.55;text-shadow:0 1px 18px rgba(60,25,5,.45)}
+@media(max-width:820px){.cover{display:none}}</style></head><body>
+<main><form method="post" action="/login"><input type="hidden" name="next" value="${escAttr(next)}"><img class="logo" src="/brand/atlead-logo.png" alt="atlead."><h1>أهلاً فيك</h1><p class="lede">ادخل على لوحة المبيعات.</p>
+<label for="username">اسم المستخدم</label><input id="username" name="username" autocomplete="username" value="admin">
+<label for="password">كلمة المرور</label><input id="password" name="password" type="password" autocomplete="current-password" autofocus>
+${error ? `<div class="err" role="alert">${error}</div>` : ''}<button type="submit">دخول</button></form></main>
+<div class="cover"><img src="/brand/login-cover.webp" alt=""><p>من أول رسالة<br>لحد البيع.</p></div></body></html>`;
 
 app.get('/login', (req, res) => {
   if (!process.env.ADMIN_PASSWORD && adminPasswordRequired()) {

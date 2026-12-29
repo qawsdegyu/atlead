@@ -28,7 +28,7 @@
   const fmtDate = (iso) => {
     if (!iso) return '';
     const d = new Date(iso);
-    return d.toLocaleDateString(window.atleadI18n?.lang === 'ar' ? 'ar-JO' : 'en-GB', { day: 'numeric', month: 'short' });
+    return d.toLocaleDateString(window.atleadI18n?.lang === 'ar' ? 'ar-JO-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'short' });
   };
   const platformIcon = (p) => `<i class="fa-brands fa-${p === 'facebook' ? 'facebook' : 'instagram'}"></i>`;
   const idsOf = (item) => item.ids?.length ? item.ids : [item.id];

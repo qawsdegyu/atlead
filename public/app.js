@@ -1,5 +1,5 @@
 // State
-let currentTab = 'inbox';
+let currentTab = 'home';
 let conversations = [];
 let activeConvId = null;
 let currentLead = null;
@@ -9,7 +9,7 @@ let lastComments = null;
 let lastKnowledge = null;
 
 const tr = (en, ar) => (window.atleadI18n?.lang === 'ar' ? ar : en);
-const uiLocale = () => (window.atleadI18n?.lang === 'ar' ? 'ar-JO' : 'en-US');
+const uiLocale = () => (window.atleadI18n?.lang === 'ar' ? 'ar-JO-u-nu-latn' : 'en-US');
 
 function getInitials(name) {
   const cleaned = String(name || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
@@ -44,7 +44,7 @@ if (sidebarCollapseBtn) {
   const syncThemeUI = (theme) => {
     const isDark = theme === 'dark';
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#16171A' : '#ECEFF4');
+    if (metaTheme) metaTheme.setAttribute('content', isDark ? '#1A1A1D' : '#FFFFFF');
     const metaBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
     if (metaBar) metaBar.setAttribute('content', isDark ? 'black-translucent' : 'default');
 
@@ -109,50 +109,52 @@ function showToast(message, type = 'info') {
 
 // Navigation Tabs
 document.querySelectorAll('.nav-item').forEach(item => {
-  item.addEventListener('click', () => {
-    const tab = item.dataset.tab;
-    switchTab(tab);
+  item.addEventListener('click', () => switchTab(item.dataset.tab));
+  item.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); switchTab(item.dataset.tab); }
   });
 });
+
+function renderTabTitle() {
+  const titles = {
+    home: tr('Home', 'الرئيسية'),
+    inbox: tr('Conversations', 'المحادثات'),
+    crm: tr('Customers', 'العملاء'),
+    comments: tr('Comments & reels', 'التعليقات والريلز'),
+    reels: tr('Comments & reels', 'التعليقات والريلز'),
+    forms: tr('Forms', 'النماذج'),
+    marketing: tr('Marketing', 'التسويق'),
+    knowledge: tr('Bot knowledge', 'معرفة البوت'),
+    settings: tr('Settings', 'الإعدادات')
+  };
+  document.getElementById('current-tab-title').textContent = titles[currentTab] || '';
+}
 
 function switchTab(tab) {
   currentTab = tab;
   document.body.classList.remove('nav-open');
   document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-  document.querySelector(`.nav-item[data-tab="${tab}"]`)?.classList.add('active');
+  // Reels live under "Comments & reels" in the menu.
+  const navTab = tab === 'reels' ? 'comments' : tab;
+  document.querySelector(`.nav-item[data-tab="${navTab}"]`)?.classList.add('active');
 
   document.querySelectorAll('.view-panel').forEach(panel => panel.classList.remove('active'));
   document.getElementById(`view-${tab}`)?.classList.add('active');
 
-  const titles = {
-    inbox: tr('Unified Inbox', 'صندوق المحادثات الموحد'),
-    crm: tr('Deals & CRM', 'إدارة الصفقات والـ CRM'),
-    comments: tr('Comments & Auto-DM', 'التعليقات والتحويل للخاص'),
-    reels: tr('Reels & Keywords', 'الريلز والكلمات المفتاحية'),
-    forms: tr('Forms & AI follow-up', 'النماذج ومتابعة الذكاء الاصطناعي'),
-    knowledge: tr('Knowledge Base & Portfolio', 'قاعدة المعرفة والأعمال السابقة'),
-    marketing: tr('Smart Marketing & Scheduling', 'التسويق الذكي وجدولة المنشورات'),
-    settings: tr('Integrations & APIs', 'إعدادات الربط والـ APIs')
-  };
-  // Phones get short titles (same words as the tab bar).
-  const short = {
-    inbox: tr('Inbox', 'المحادثات'),
-    crm: tr('Customers', 'العملاء'),
-    comments: tr('Comments', 'التعليقات'),
-    reels: tr('Reels', 'الريلز'),
-    forms: tr('Forms', 'النماذج'),
-    knowledge: tr('Knowledge', 'المعرفة'),
-    marketing: tr('Marketing', 'التسويق'),
-    settings: tr('Settings', 'الإعدادات')
-  };
-  document.getElementById('current-tab-title').textContent = (isPhone() ? short[tab] : titles[tab]) || '';
+  renderTabTitle();
   document.querySelectorAll('.tabbar .tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  document.getElementById('tab-more')?.classList.toggle('active', ['comments', 'reels', 'forms', 'knowledge', 'settings'].includes(tab));
   document.body.dataset.tab = tab;
   window.scrollTo(0, 0);
   document.querySelector('.main-content')?.scrollTo?.(0, 0);
 
-  if (tab === 'inbox') loadConversations();
-  if (tab === 'crm') { loadLeads(); loadStats(); }
+  if (tab === 'home') window.homeOpen?.();
+  if (tab === 'inbox') {
+    loadConversations().then(() => {
+      if (currentTab === 'inbox' && activeConvId && !isPhone()) selectConversation(activeConvId);
+    });
+  }
+  if (tab === 'crm') loadConversations().then(loadLeads);
   if (tab === 'comments') loadComments();
   if (tab === 'settings') loadSettings();
   if (tab === 'knowledge') loadKnowledge();
@@ -162,7 +164,7 @@ function switchTab(tab) {
 }
 
 // 1. INBOX LOGIC
-async function loadConversations(filterChannel = 'all') {
+async function loadConversations(filterChannel) {
   try {
     const res = await fetch('/api/conversations');
     const data = await res.json();
@@ -186,13 +188,14 @@ function markRead(conv) {
 
 // New messages show up (and the unread number updates) while the inbox is open.
 setInterval(async () => {
-  if (currentTab !== 'inbox' || document.hidden) return;
+  if (!['inbox', 'home'].includes(currentTab) || document.hidden) return;
   try {
     const data = await fetch('/api/conversations').then(r => r.json());
     if (!data.success) return;
     const before = conversations.find(c => c.id === activeConvId);
     const beforeCount = before?.messages?.length || 0;
     conversations = data.conversations;
+    if (currentTab === 'home') { renderConversationList(); window.renderHome?.(); return; }
     const now = conversations.find(c => c.id === activeConvId);
     const chatVisible = !isPhone() || document.querySelector('.inbox-layout')?.classList.contains('chat-open');
     if (now && chatVisible && (now.messages?.length || 0) !== beforeCount) {
@@ -203,6 +206,68 @@ setInterval(async () => {
     }
   } catch { /* offline: try again next time */ }
 }, 15000);
+
+// Conversations whose sale is finished (bought or not), filled when the customers load.
+let closedConversations = new Set();
+function rememberClosed(leads) {
+  closedConversations = new Set(leads.filter(l => ['won', 'lost'].includes(purchaseStatus(l))).map(l => l.conversation_id));
+}
+
+// Handed to the team, and nobody has answered or decided yet.
+function needsAgent(conv) {
+  if (!conv?.handoff_at || closedConversations.has(conv.id) || conversationChannel(conv) === 'simulator') return false;
+  if (['approved', 'rejected'].includes(conv.approval_status)) return false;
+  return !['human_reply', 'manual', 'approved_handoff'].includes(conv.pause_reason);
+}
+
+function channelName(channel) {
+  return {
+    whatsapp: tr('WhatsApp', 'واتساب'),
+    instagram_dm: tr('Instagram', 'إنستغرام'),
+    facebook_messenger: tr('Messenger', 'ماسنجر'),
+    simulator: tr('Test chat', 'محادثة تجريبية'),
+    phone: tr('Phone', 'هاتف')
+  }[channel] || channel || '';
+}
+
+function heatName(cls) {
+  return { Hot: tr('Hot', 'ساخن'), Warm: tr('Warm', 'دافئ') }[cls] || tr('Cold', 'بارد');
+}
+
+function stageName(stage) {
+  const key = String(stage || 'new').trim().toLowerCase().replace(/\s+/g, '_');
+  return {
+    new: tr('New', 'جديد'),
+    prospect: tr('From a form', 'من نموذج'),
+    discovery: tr('Discovery', 'استكشاف'),
+    qualified: tr('Qualified', 'مؤهّل'),
+    hot: tr('Qualified', 'مؤهّل'),
+    deal_closing: tr('Ready to close', 'جاهز للإغلاق'),
+    deal_agreed: tr('Ready to close', 'جاهز للإغلاق'),
+    handed_off: tr('With an agent', 'عند الموظف'),
+    won: tr('Purchased', 'اشترى'),
+    lost: tr('Did not buy', 'لم يشترِ')
+  }[key] || stage;
+}
+
+// "10:42" today, otherwise the day.
+function formatWhen(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  if (d.toDateString() === new Date().toDateString()) return formatTime(iso);
+  return d.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' });
+}
+
+function openConversation(id) {
+  document.querySelector('.filter-chip.active')?.classList.remove('active');
+  document.querySelector('.filter-chip[data-filter="all"]')?.classList.add('active');
+  const search = document.getElementById('conv-search');
+  if (search) search.value = '';
+  activeConvId = id;
+  switchTab('inbox');
+  selectConversation(id, { open: true });
+}
 
 function conversationChannel(conv) {
   return conv?.wa_transport ? 'whatsapp' : conv?.channel;
@@ -232,6 +297,7 @@ function renderConversationList(filter) {
                         (c.customer_phone || '').toLowerCase().includes(searchVal);
     if (!matchSearch) return false;
     if (activeFilter === 'all') return true;
+    if (activeFilter === 'waiting') return needsAgent(c);
     if (activeFilter === 'deal_closing') return c.lead_stage === 'deal_closing' || c.lead_stage === 'handed_off';
     return conversationChannel(c) === activeFilter;
   });
@@ -282,13 +348,13 @@ function renderConversationList(filter) {
             ${unreadCount > 0 ? `<span class="unread-count-pill no-i18n">${unreadCount}</span>` : isUnread ? '<span class="unread-dot"></span>' : ''}
             <span class="conv-name bidi-text ${hasName ? 'no-i18n' : ''}">${displayName}</span>
           </div>
-          <span class="conv-time">${formatTime(c.last_message_at || c.created_at)}</span>
+          <span class="conv-time">${formatWhen(c.last_message_at || c.created_at)}</span>
         </div>
         <div class="conv-preview bidi-text ${hasMsgs ? 'no-i18n' : ''}">${lastMsg}</div>
         <div class="conv-meta">
           <span class="meta-tag ${clsClass} no-i18n">
             <span class="meta-tag-dot"></span>
-            ${escapeHtml(cls)} · ${c.interest_score || 20}%
+            ${escapeHtml(heatName(cls))} ${c.interest_score || 20}%
           </span>
           ${isBotOff && c.pause_reason === 'human_reply' ? `
             <span class="meta-tag bot-human">
@@ -300,7 +366,7 @@ function renderConversationList(filter) {
             </span>
           ` : `
             <span class="meta-tag bot-on">
-              <i class="fa-solid fa-robot"></i> ${escapeHtml(tr('Bot active', 'بوت مفعل'))}
+              <i class="fa-regular fa-comment-dots"></i> ${escapeHtml(tr('Bot active', 'بوت مفعل'))}
             </span>
           `}
         </div>
@@ -319,7 +385,7 @@ function selectConversation(id, { open = false } = {}) {
   const conv = conversations.find(c => c.id === id);
   if (!conv) return;
   // Seen on screen (desktop shows the chat; on a phone only when tapped) → mark as read.
-  if ((open || !isPhone()) && Number(conv.unread_count) > 0) markRead(conv);
+  if (currentTab === 'inbox' && (open || !isPhone()) && Number(conv.unread_count) > 0) markRead(conv);
 
   renderConversationList();
 
@@ -329,7 +395,7 @@ function selectConversation(id, { open = false } = {}) {
   activeChatName.classList.add('bidi-text');
   activeChatChannel.classList.add('no-i18n');
   const activeChannel = conversationChannel(conv);
-  activeChatChannel.textContent = `${activeChannel} • ${conv.customer_phone || conv.customer_handle || conv.external_user_id}`;
+  activeChatChannel.textContent = `${channelName(activeChannel)} · ${conv.customer_phone || conv.customer_handle || conv.external_user_id || ''}`;
 
   const iconClass = {
     whatsapp: 'fa-brands fa-whatsapp',
@@ -360,10 +426,20 @@ function selectConversation(id, { open = false } = {}) {
   }
   botStatusLabel.classList.toggle('no-i18n', isOff);
   botStatusLabel.textContent = isOff ? offLabel : tr('On and running', 'مفعل ويعمل');
-  btnToggleBot.className = isOff ? 'btn btn-success btn-sm' : 'btn btn-danger btn-sm';
+  btnToggleBot.style.display = '';
+  btnToggleBot.className = 'btn btn-secondary';
   btnToggleBot.innerHTML = isOff
-    ? `<i class="fa-solid fa-play"></i> ${escapeHtml(tr('Resume bot', 'إعادة تفعيل البوت'))}`
-    : `<i class="fa-solid fa-pause"></i> ${escapeHtml(tr('Pause bot', 'إيقاف البوت'))}`;
+    ? `<i class="fa-solid fa-play"></i> <span>${escapeHtml(tr('Let the bot reply again', 'رجّع البوت يرد'))}</span>`
+    : `<i class="fa-solid fa-pause"></i> <span>${escapeHtml(tr('Pause the bot, I will reply', 'وقّف البوت واستلم أنا'))}</span>`;
+  const composerHint = document.getElementById('composer-hint');
+  if (composerHint) {
+    const stopsAlone = document.getElementById('bot-pause-on-human')?.checked !== false;
+    composerHint.textContent = isOff
+      ? tr('You have this conversation. The bot is paused.', 'أنت ماسك المحادثة، والبوت واقف.')
+      : stopsAlone
+        ? tr('The bot is replying here. If you write, it pauses by itself.', 'البوت بيرد هون. إذا كتبت رسالة، بيوقف لحاله.')
+        : tr('The bot is replying here.', 'البوت بيرد هون.');
+  }
   handoffAlertBox.style.display = isOff || waitingRep ? 'block' : 'none';
   if (waitingRep) {
     handoffAlertBox.innerHTML = `<i class="fa-solid fa-user-clock"></i> ${escapeHtml(tr(
@@ -381,11 +457,12 @@ function selectConversation(id, { open = false } = {}) {
   renderApprovalCard(conv);
 
   document.getElementById('side-lead-stage').classList.add('no-i18n');
-  document.getElementById('side-lead-stage').textContent = conv.lead_stage || 'new';
+  document.getElementById('side-lead-stage').textContent = stageName(conv.lead_stage);
+  document.getElementById('side-lead-phone').textContent = conv.customer_phone || conv.customer_handle || '-';
   const clsEl = document.getElementById('side-lead-class');
   const clsVal = conv.classification || 'Cold';
   clsEl.className = `badge-pill no-i18n ${clsVal === 'Hot' ? 'danger' : clsVal === 'Warm' ? 'warning' : 'info'}`;
-  clsEl.textContent = clsVal;
+  clsEl.textContent = heatName(clsVal);
   document.getElementById('side-lead-score').textContent = `${conv.interest_score || 20}%`;
   document.getElementById('side-score-bar').style.width = `${conv.interest_score || 20}%`;
 
@@ -605,6 +682,10 @@ document.getElementById('manual-reply-form').addEventListener('submit', async (e
         renderMessages(conv.messages);
       }
       showToast(tr('Reply sent!', 'تم إرسال الرد بنجاح!'), 'success');
+      // The bot may have paused itself: show the new state right away.
+      const repliedTo = activeConvId;
+      await loadConversations();
+      if (activeConvId === repliedTo) selectConversation(repliedTo);
     }
   } catch (err) {
     showToast(tr('Failed to send the manual reply', 'فشل إرسال الرد اليدوي'), 'error');
@@ -674,90 +755,152 @@ async function loadLeads() {
   }
 }
 
+function purchaseStatus(l) {
+  return l.purchase_status || (l.deal_status === 'won' ? 'won' : l.deal_status === 'lost' ? 'lost' : (l.deal_status === 'agreed' || l.deal_status === 'handed_off') ? 'pending_human' : 'not_purchased');
+}
+
+// Which column of the stages board a customer sits in.
+function leadColumn(l) {
+  const status = purchaseStatus(l);
+  if (status === 'won' || status === 'lost') return status;
+  const stage = String(l.lead_stage || '').trim().toLowerCase().replace(/\s+/g, '_');
+  if (status === 'pending_human' || ['deal_closing', 'deal_agreed', 'handed_off'].includes(stage)) return 'pending_human';
+  return ['qualified', 'hot'].includes(stage) ? 'qualified' : 'discovery';
+}
+
+function leadColumnName(col) {
+  return {
+    discovery: tr('Discovery', 'استكشاف'),
+    qualified: tr('Qualified', 'مؤهّل'),
+    pending_human: tr('Waiting for an agent', 'بانتظار الموظف'),
+    won: tr('Purchased', 'اشترى'),
+    lost: tr('Did not buy', 'لم يشترِ')
+  }[col];
+}
+
+function leadPaid(l) {
+  return (l.payments || []).reduce((sum, p) => sum + p.amount, 0);
+}
+
+function formatMoney(amount) {
+  const n = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(amount);
+  return tr(`${n} JOD`, `${n} د.أ`);
+}
+
+// "2026-12-29" is a plain day: read it as local, or it moves a day west of Greenwich.
+function formatDay(day) {
+  return new Date(`${day}T00:00`).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function leadLastContact(l) {
+  const conv = conversations.find(c => c.id === l.conversation_id);
+  return conv?.last_message_at || l.updated_at || l.created_at;
+}
+
+const openLeadRows = new Set();
+
 function renderLeadsTable(leads) {
   lastLeads = leads;
+  rememberClosed(leads);
   const tbody = document.getElementById('crm-leads-table-body');
   tbody.innerHTML = '';
 
-  if (leads.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="12" style="text-align: center; color: var(--text-muted); padding: 30px;">${escapeHtml(tr('No registered customers yet', 'لا يوجد عملاء مسجلين بعد'))}</td></tr>`;
+  const needle = (document.getElementById('crm-search')?.value || '').trim().toLowerCase();
+  const shown = needle
+    ? leads.filter(l => [l.name, l.phone, l.customer_handle].some(v => String(v || '').toLowerCase().includes(needle)))
+    : leads;
+  window.renderCrmBoard?.(shown);
+
+  if (shown.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="table-empty">${escapeHtml(needle ? tr('No customer matches this search', 'ما في عميل بهالاسم أو الرقم') : tr('No registered customers yet', 'لا يوجد عملاء مسجلين بعد'))}</td></tr>`;
     return;
   }
 
-  const channelLabel = {
-    whatsapp: tr('WhatsApp', 'واتساب'),
-    instagram_dm: tr('Instagram', 'إنستغرام'),
-    facebook_messenger: tr('Messenger', 'ماسنجر'),
-    simulator: tr('Simulator', 'محاكي'),
-    phone: tr('Phone', 'هاتف')
-  };
   const purchaseOptions = [
     ['not_purchased', tr('Not purchased yet', 'لم يشترِ بعد')],
     ['pending_human', tr('Waiting for agent', 'بانتظار الموظف')],
     ['won', tr('Purchased', 'اشترى')],
     ['lost', tr('Did not buy', 'لم يشترِ')]
   ];
+  const text = (v) => `<p class="${v ? 'no-i18n' : ''} bidi-text">${escapeHtml(v || tr('Not set yet', 'لم تحدد بعد'))}</p>`;
 
-  leads.forEach(l => {
-    const trRow = document.createElement('tr');
-    const prob = Number(l.buying_probability) || 0;
-    const status = l.purchase_status || (l.deal_status === 'won' ? 'won' : l.deal_status === 'lost' ? 'lost' : (l.deal_status === 'agreed' || l.deal_status === 'handed_off') ? 'pending_human' : 'not_purchased');
-    trRow.innerHTML = `
+  shown.forEach(l => {
+    const id = escapeHtml(l.id);
+    const prob = Math.max(0, Math.min(100, Number(l.buying_probability) || 0));
+    const col = leadColumn(l);
+    const problem = l.customer_requests || l.identified_problem;
+    const contact = l.phone || l.customer_handle;
+    const isOpen = openLeadRows.has(l.id);
+
+    const row = document.createElement('tr');
+    row.innerHTML = `
       <td>
-        <strong class="bidi-text ${l.name ? 'no-i18n' : ''}">${escapeHtml(l.name || tr('Potential customer', 'عميل محتمل'))}</strong>
-        ${l.customer_summary ? `<div class="no-i18n bidi-text" style="font-size: 11px; color: var(--text-muted); max-width: 220px; margin-top: 4px;" title="${escapeHtml(l.customer_summary)}">${escapeHtml(l.customer_summary.slice(0, 90))}${l.customer_summary.length > 90 ? '…' : ''}</div>` : ''}
-      </td>
-      <td class="${(l.phone || l.customer_handle) ? 'no-i18n' : ''}" style="direction: ltr; text-align: start;">${escapeHtml(l.phone || l.customer_handle || tr('Not recorded', 'غير مسجل'))}</td>
-      <td><span class="badge-pill info" style="font-size: 11px;">${escapeHtml(channelLabel[l.channel] || l.channel)}</span></td>
-      <td class="no-i18n">${escapeHtml(l.lead_stage === 'prospect' ? tr('Prospect (form)', 'عميل محتمل (نموذج)') : (l.lead_stage || 'New'))}</td>
-      <td>
-        <span class="badge-pill ${l.classification === 'Hot' ? 'danger' : l.classification === 'Warm' ? 'warning' : 'info'} no-i18n" style="font-size: 11px;">
-          ${escapeHtml(l.classification || 'Cold')}
-        </span>
-      </td>
-      <td>
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="font-weight: 700;">${prob}%</span>
-          <div class="progress-bar-bg" style="width: 60px; margin: 0;">
-            <div class="progress-bar-fill" style="width: ${prob}%;"></div>
+        <div class="cell-person">
+          <div>
+            <strong class="bidi-text ${l.name ? 'no-i18n' : ''}">${escapeHtml(l.name || tr('Potential customer', 'عميل محتمل'))}</strong>
+            <div class="person-sub no-i18n"><span class="ch-dot ${escapeHtml(l.channel || '')}">${escapeHtml(channelName(l.channel))}</span><span dir="${contact ? 'auto' : 'inherit'}">${escapeHtml(contact || tr('Not recorded', 'غير مسجل'))}</span></div>
           </div>
         </div>
       </td>
-      <td class="bidi-text ${(l.customer_requests || l.identified_problem) ? 'no-i18n' : ''}" style="max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(l.customer_requests || l.identified_problem || '')}">${escapeHtml(l.customer_requests || l.identified_problem || '-')}</td>
-      <td class="bidi-text ${l.proposed_solution ? 'no-i18n' : ''}" style="max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary);">${escapeHtml(l.proposed_solution || '-')}</td>
+      <td><span class="tag tag-${col} no-i18n">${escapeHtml(leadColumnName(col))}</span>${leadPaid(l) ? `<div class="cell-paid num no-i18n">${escapeHtml(formatMoney(leadPaid(l)))}</div>` : ''}</td>
+      <td><div class="cell-prob"><div class="progress-bar-bg"><div class="progress-bar-fill ${prob >= 75 ? 'is-hot' : ''}" style="width: ${prob}%;"></div></div><span class="num">${prob}%</span></div></td>
+      <td class="cell-problem"><span class="bidi-text ${problem ? 'no-i18n' : ''}" title="${escapeHtml(problem || '')}">${escapeHtml(problem || tr('Not set yet', 'لم تحدد بعد'))}</span></td>
       <td>
-        <select class="form-control purchase-select" data-lead="${escapeHtml(l.id)}" style="font-size: 12px; padding: 4px 6px; min-width: 130px;">
-          ${purchaseOptions.map(([v, t]) => `<option value="${v}" ${v === status ? 'selected' : ''}>${t}</option>`).join('')}
-        </select>
-        ${l.human_notified_at ? `<div style="font-size: 10.5px; color: var(--status-success-ink); margin-top: 3px;"><i class="fa-solid fa-envelope-circle-check"></i> ${escapeHtml(tr('Agent notified', 'تم إبلاغ الموظف'))}</div>` : ''}
-      </td>
-      <td>
-        ${crmTeam.length ? `<select class="form-control assign-select" data-lead="${escapeHtml(l.id)}" style="font-size: 12px; padding: 4px 6px; min-width: 110px;">
+        ${crmTeam.length ? `<select class="form-control assign-select" data-lead="${id}" aria-label="${escapeHtml(tr('Agent', 'الموظف'))}">
           <option value="" class="${l.assigned_to_name ? 'no-i18n' : ''}">${l.assigned_to_name ? escapeHtml(l.assigned_to_name) : escapeHtml(tr('— unassigned —', '— غير مُسند —'))}</option>
           ${crmTeam.filter(m => m.name !== l.assigned_to_name).map(m => `<option value="${escapeHtml(m.id)}" class="no-i18n">${escapeHtml(m.name)}</option>`).join('')}
-        </select>` : `<span class="${l.assigned_to_name ? 'no-i18n' : ''}">${escapeHtml(l.assigned_to_name || '-')}</span>`}
+        </select>` : `<span class="${l.assigned_to_name ? 'no-i18n' : ''}">${escapeHtml(l.assigned_to_name || tr('Not assigned', 'غير محدد'))}</span>`}
       </td>
+      <td class="no-i18n">${escapeHtml(formatWhen(leadLastContact(l)))}</td>
       <td>
-        ${l.google_sheet_synced ? `
-          <span class="badge-pill success" style="font-size: 11px;"><i class="fa-solid fa-check"></i> ${escapeHtml(tr('Synced', 'مرحل'))}</span>
-        ` : `
-          <span class="badge-pill warning" style="font-size: 11px;"><i class="fa-solid fa-clock"></i> ${escapeHtml(tr('Pending', 'قيد الانتظار'))}</span>
-        `}
-      </td>
-      <td>
-        <button class="btn btn-secondary btn-sm" onclick="syncLeadToSheet('${escapeHtml(l.id)}')" title="${escapeHtml(tr('Sync to Google Sheet now', 'مزامنة فورية مع Google Sheet'))}">
-          <i class="fa-solid fa-cloud-arrow-up"></i>
-        </button>
-        <button class="btn btn-secondary btn-sm" onclick="notifyLead('${escapeHtml(l.id)}')" title="${escapeHtml(tr('Email customer details to the agent', 'إرسال تفاصيل العميل للموظف بالإيميل'))}">
-          <i class="fa-solid fa-envelope"></i>
-        </button>
-        <button class="btn btn-secondary btn-sm btn-danger-ghost" data-del-lead="${escapeHtml(l.id)}" data-name="${escapeHtml(l.name || '')}" title="${escapeHtml(tr('Delete customer', 'حذف العميل'))}">
-          <i class="fa-solid fa-trash"></i>
-        </button>
+        <div class="cell-actions">
+          ${l.conversation_id ? `<button type="button" class="btn-link" data-open-conv="${escapeHtml(l.conversation_id)}">${escapeHtml(tr('Open', 'افتح'))}</button>` : ''}
+          <button type="button" class="btn-icon" data-lead-more="${id}" aria-expanded="${isOpen}" title="${escapeHtml(tr('More details', 'تفاصيل أكثر'))}" aria-label="${escapeHtml(tr('More details', 'تفاصيل أكثر'))}"><i class="fa-solid fa-chevron-down"></i></button>
+        </div>
       </td>
     `;
-    tbody.appendChild(trRow);
+    tbody.appendChild(row);
+
+    const details = document.createElement('tr');
+    details.className = 'lead-details';
+    details.hidden = !isOpen;
+    details.innerHTML = `
+      <td colspan="7">
+        <div class="lead-details-grid">
+          <div><small>${escapeHtml(tr('Summary', 'الملخص'))}</small>${text(l.customer_summary)}</div>
+          <div><small>${escapeHtml(tr('Proposed solution', 'الحل المقترح'))}</small>${text(l.proposed_solution)}</div>
+          <div>
+            <small>${escapeHtml(tr('Purchase status', 'حالة الشراء'))}</small>
+            <select class="form-control purchase-select" data-lead="${id}" aria-label="${escapeHtml(tr('Purchase status', 'حالة الشراء'))}">
+              ${purchaseOptions.map(([v, t]) => `<option value="${v}" ${v === purchaseStatus(l) ? 'selected' : ''}>${t}</option>`).join('')}
+            </select>
+            <p class="form-hint">${escapeHtml(l.google_sheet_synced ? tr('Saved in Google Sheet', 'محفوظ في Google Sheet') : tr('Not in Google Sheet yet', 'لسا مش في Google Sheet'))}${l.human_notified_at ? ` · ${escapeHtml(tr('Agent notified', 'تم إبلاغ الموظف'))}` : ''}</p>
+          </div>
+          <div>
+            <small>${escapeHtml(tr('Payments', 'الدفعات'))}</small>
+            <ul class="pay-list no-i18n">${(l.payments || []).map(p => `
+              <li><span class="num">${escapeHtml(formatMoney(p.amount))}</span><span>${escapeHtml(formatDay(p.paid_at))}</span>
+                <button type="button" class="btn-link" data-del-payment="${escapeHtml(p.id)}" data-lead="${id}" data-label="${escapeHtml(formatMoney(p.amount))}">${escapeHtml(tr('Delete', 'حذف'))}</button></li>`).join('') || `<li>${escapeHtml(tr('No payments recorded', 'ما في دفعات مسجلة'))}</li>`}</ul>
+            <button type="button" class="btn btn-secondary btn-sm" data-add-payment="${id}">${escapeHtml(tr('Record a payment', 'سجّل دفعة'))}</button>
+          </div>
+          <div class="lead-details-actions">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="syncLeadToSheet('${id}')"><i class="fa-solid fa-cloud-arrow-up"></i> <span>${escapeHtml(tr('Send to Google Sheet', 'رحّل لـ Google Sheet'))}</span></button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="notifyLead('${id}')"><i class="fa-solid fa-envelope"></i> <span>${escapeHtml(tr('Email the agent', 'ابعت إيميل للموظف'))}</span></button>
+            <button type="button" class="btn btn-secondary btn-sm btn-danger-ghost" data-del-lead="${id}" data-name="${escapeHtml(l.name || '')}"><i class="fa-solid fa-trash"></i> <span>${escapeHtml(tr('Delete customer', 'حذف العميل'))}</span></button>
+          </div>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(details);
   });
+
+  tbody.querySelectorAll('[data-lead-more]').forEach(btn => btn.addEventListener('click', () => {
+    const open = btn.getAttribute('aria-expanded') !== 'true';
+    btn.setAttribute('aria-expanded', String(open));
+    btn.closest('tr').nextElementSibling.hidden = !open;
+    if (open) openLeadRows.add(btn.dataset.leadMore); else openLeadRows.delete(btn.dataset.leadMore);
+  }));
+  tbody.querySelectorAll('[data-open-conv]').forEach(btn => btn.addEventListener('click', () => openConversation(btn.dataset.openConv)));
 
   tbody.querySelectorAll('[data-del-lead]').forEach(btn => {
     btn.addEventListener('click', async () => {
@@ -789,9 +932,19 @@ function renderLeadsTable(leads) {
       });
       const data = await res.json();
       showToast(data.message, data.success ? 'success' : 'error');
-      loadLeads();
+      await loadLeads();
+      // Just bought: ask how much right away, so the income on Home is right.
+      const lead = lastLeads?.find(l => l.id === sel.dataset.lead);
+      if (data.success && sel.value === 'won' && lead && !leadPaid(lead)) window.openPayment?.(lead.id);
     });
   });
+
+  tbody.querySelectorAll('[data-add-payment]').forEach(btn => btn.addEventListener('click', () => window.openPayment?.(btn.dataset.addPayment)));
+  tbody.querySelectorAll('[data-del-payment]').forEach(btn => btn.addEventListener('click', async () => {
+    if (!confirm(tr(`Delete the payment of ${btn.dataset.label}?`, `حذف دفعة ${btn.dataset.label}؟`))) return;
+    await deleteItem(`/api/leads/${encodeURIComponent(btn.dataset.lead)}/payments/${encodeURIComponent(btn.dataset.delPayment)}`);
+    loadLeads();
+  }));
 }
 
 async function syncLeadToSheet(leadId) {
@@ -802,7 +955,6 @@ async function syncLeadToSheet(leadId) {
     if (data.success) {
       showToast(data.message, 'success');
       loadLeads();
-      loadStats();
     } else {
       showToast(data.message, 'error');
     }
@@ -818,26 +970,8 @@ document.getElementById('btn-sync-all-sheets')?.addEventListener('click', async 
   const data = await res.json();
   showToast(data.message, data.success ? 'success' : 'error');
   loadLeads();
-  loadStats();
 });
 
-async function loadStats() {
-  try {
-    const res = await fetch('/api/stats');
-    const data = await res.json();
-    if (data.success) {
-      const s = data.stats;
-      document.getElementById('stat-total-convs').textContent = s.totalConversations;
-      document.getElementById('stat-hot-leads').textContent = s.hotLeads;
-      document.getElementById('stat-handed-deals').textContent = s.handedOffDeals;
-      document.getElementById('stat-synced-sheets').textContent = s.syncedSheets;
-    }
-  } catch (err) {
-    console.error('Error stats:', err);
-  }
-}
-
-// 3. COMMENTS
 async function loadComments() {
   try {
     const res = await fetch('/api/comments');
@@ -864,14 +998,14 @@ function renderCommentsTable(comments) {
     const trRow = document.createElement('tr');
     trRow.innerHTML = `
       <td>
-        <span class="badge-pill ${c.platform === 'facebook' ? 'info' : 'warning'} no-i18n" style="font-size: 11px;">
+        <span class="badge-pill ${c.platform === 'facebook' ? 'info' : 'warning'} no-i18n" style="font-size: 13px;">
           <i class="fa-brands fa-${escapeHtml(c.platform)}"></i> ${escapeHtml(c.platform)}
         </span>
       </td>
       <td><strong class="bidi-text ${c.user_name ? 'no-i18n' : ''}">${escapeHtml(c.user_name || tr('Follower', 'متابع'))}</strong></td>
       <td class="no-i18n bidi-text" style="max-width: 200px;">"${escapeHtml(c.comment_text)}"</td>
       <td>
-        <span class="badge-pill ${c.is_interested ? 'danger' : 'info'}" style="font-size: 11px;">
+        <span class="badge-pill ${c.is_interested ? 'danger' : 'info'}" style="font-size: 13px;">
           ${escapeHtml(c.is_interested ? tr('Interested / inquiry', 'مهتم بالشراء / استفسار') : tr('General engagement', 'تفاعل عام'))}
         </span>
       </td>
@@ -884,13 +1018,13 @@ function renderCommentsTable(comments) {
       }</td>
       <td>
         ${c.dm_triggered ? `
-          <span class="badge-pill success" style="font-size: 11px;"><i class="fa-solid fa-paper-plane"></i> ${escapeHtml(tr('DM sent', 'تم إرسال DM خاص'))}</span>
-          ${c.dm_text ? `<div class="no-i18n bidi-text" style="font-size: 11.5px; color: var(--text-secondary); margin-top: 4px; max-width: 250px;">"${escapeHtml(c.dm_text)}"</div>` : ''}
+          <span class="badge-pill success" style="font-size: 13px;"><i class="fa-solid fa-paper-plane"></i> ${escapeHtml(tr('DM sent', 'تم إرسال DM خاص'))}</span>
+          ${c.dm_text ? `<div class="no-i18n bidi-text" style="font-size: 13px; color: var(--text-secondary); margin-top: 4px; max-width: 250px;">"${escapeHtml(c.dm_text)}"</div>` : ''}
         ` : `
-          <span style="color: var(--text-muted); font-size: 11.5px;">${escapeHtml(tr('Not needed', 'غير مطلوب'))}</span>
+          <span style="color: var(--text-muted); font-size: 13px;">${escapeHtml(tr('Not needed', 'غير مطلوب'))}</span>
         `}
       </td>
-      <td style="font-size: 11.5px; color: var(--text-muted);">${formatTime(c.created_at)}</td>
+      <td style="font-size: 13px; color: var(--text-muted);">${formatTime(c.created_at)}</td>
       <td><button class="btn btn-secondary btn-sm btn-danger-ghost" data-del-comment="${escapeHtml(c.comment_id)}" title="${escapeHtml(tr('Delete comment', 'حذف التعليق'))}"><i class="fa-solid fa-trash"></i></button></td>
     `;
     tbody.appendChild(trRow);
@@ -926,6 +1060,7 @@ document.getElementById('btn-simulate-comment-modal')?.addEventListener('click',
 // 5. KNOWLEDGE BASE TAB
 function renderKnowledge(data) {
   lastKnowledge = data;
+  window.renderKnowledgeFiles?.(data);
   document.getElementById('kb-system-prompt-preview').value = data.system_prompt || '';
   const extra = document.getElementById('kb-extra-text');
   if (extra) extra.value = data.extra_text || '';
@@ -939,45 +1074,6 @@ function renderKnowledge(data) {
       `Loaded from Supabase: ${docSummary} • ${data.faq_count} verified FAQs`,
       `محمّل من Supabase: ${docSummary} • ${data.faq_count} سؤال شائع بأجوبة معتمدة`
     );
-  }
-  const editor = document.getElementById('kb-documents-editor');
-  if (editor) {
-    editor.innerHTML = (data.documents || []).map(doc => `
-      <div class="glass-card" data-kb-doc="${escapeHtml(doc.id)}" style="padding: 16px; margin-bottom: 0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:8px;">
-          <strong class="${doc.title ? 'no-i18n' : ''}">${escapeHtml(doc.title || tr('Document', 'وثيقة'))}</strong>
-          <span class="form-hint no-i18n">${escapeHtml(doc.doc_type || 'text')} • ${Number(doc.chars || 0).toLocaleString()} ${escapeHtml(tr('chars', 'حرف'))}</span>
-        </div>
-        <input class="form-control kb-doc-title no-i18n" value="${escapeHtml(doc.title || '')}" style="margin-bottom:8px;" aria-label="${escapeHtml(tr('Document title', 'عنوان الوثيقة'))}">
-        ${doc.hint ? `<div class="form-hint no-i18n" style="margin-bottom:6px;">${escapeHtml(doc.hint)}</div>` : ''}
-        <textarea class="form-control kb-doc-content no-i18n" rows="10" aria-label="${escapeHtml(tr('Document content', 'محتوى الوثيقة'))}">${escapeHtml(doc.content || '')}</textarea>
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px; gap:12px; flex-wrap:wrap;">
-          <label style="display:flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
-            <input type="checkbox" class="kb-doc-active" ${doc.is_active !== false ? 'checked' : ''}>
-            <span>${escapeHtml(tr('The bot answers from this document', 'يجيب البوت من هذه الوثيقة'))}</span>
-          </label>
-          <button type="button" class="btn btn-primary kb-doc-save"><i class="fa-solid fa-floppy-disk"></i> ${escapeHtml(tr('Save document', 'حفظ الوثيقة'))}</button>
-        </div>
-      </div>`).join('');
-    editor.querySelectorAll('.kb-doc-save').forEach(btn => btn.addEventListener('click', async () => {
-      const card = btn.closest('[data-kb-doc]');
-      btn.disabled = true;
-      try {
-        const res = await fetch(`/api/knowledge/${encodeURIComponent(card.dataset.kbDoc)}`, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            title: card.querySelector('.kb-doc-title').value,
-            content: card.querySelector('.kb-doc-content').value,
-            is_active: card.querySelector('.kb-doc-active').checked
-          })
-        });
-        const result = await res.json();
-        showToast(result.message || (result.success ? tr('Saved', 'تم الحفظ') : tr('Save failed', 'فشل الحفظ')), result.success ? 'success' : 'error');
-        if (result.success) loadKnowledge();
-      } catch (err) {
-        showToast(tr('Failed to save document: ', 'فشل حفظ الوثيقة: ') + err.message, 'error');
-      } finally { btn.disabled = false; }
-    }));
   }
 }
 
@@ -1387,6 +1483,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const r = q.get('meta_oauth');
   if (!r) return;
   switchTab('settings');
+  window.showSettingsSection?.('connect', 'meta');
   showToast(q.get('msg') || (r === 'ok' ? tr('Connected', 'تم الربط') : tr('Connection failed', 'فشل الربط')), r === 'ok' ? 'success' : 'error');
   const box = document.getElementById('meta-diagnose-result');
   box.style.display = 'block';
@@ -1407,7 +1504,7 @@ document.getElementById('btn-meta-diagnose')?.addEventListener('click', async ()
     const rows = data.checks.map(c => `
       <div style="padding: 6px 0; border-bottom: 1px solid var(--border-color);">
         ${c.ok ? '<i class="fa-solid fa-circle-check st-ok"></i>' : '<i class="fa-solid fa-circle-xmark st-bad"></i>'} <strong class="no-i18n">${escapeHtml(c.label)}:</strong> <span class="no-i18n">${escapeHtml(c.detail || '')}</span>
-        ${!c.ok && c.fix ? `<div class="no-i18n" style="color: var(--status-warning-ink); font-size: 12px;">${escapeHtml(c.fix)}</div>` : ''}
+        ${!c.ok && c.fix ? `<div class="no-i18n" style="color: var(--status-warning-ink); font-size: 13px;">${escapeHtml(c.fix)}</div>` : ''}
       </div>`).join('');
     const log = (data.webhook_log || []).slice(0, 15).map(e =>
       `<div class="no-i18n">${escapeHtml(new Date(e.at).toLocaleTimeString(uiLocale()))} — <strong>${escapeHtml(e.object)}</strong> ${escapeHtml(e.kind)} ${escapeHtml(e.detail || '')}</div>`).join('');
@@ -1525,6 +1622,7 @@ function escapeHtml(text) {
 
 function updateNavbarPills(s) {
   if (!s) return;
+  window.renderConnections?.(s);
   const metaPill = document.getElementById('pill-meta');
   const waPill = document.getElementById('pill-whatsapp');
   const supaPill = document.getElementById('pill-supabase');
@@ -1572,9 +1670,9 @@ function updateNavbarPills(s) {
 window.addEventListener('DOMContentLoaded', () => {
   loadConversations().then(() => {
     const target = new URLSearchParams(window.location.search).get('conversation');
-    if (target && conversations.some(c => c.id === target)) selectConversation(target, { open: true });
+    if (target && conversations.some(c => c.id === target)) openConversation(target);
+    window.renderHome?.();
   });
-  loadStats();
   loadSettings();
 });
 
@@ -1624,7 +1722,7 @@ function renderWaStatus(st) {
     statusEl.classList.add('ok');
     statusEl.innerHTML = `<i class="fa-solid fa-circle-check"></i> <span class="no-i18n">${escapeHtml(tr('Connected to', 'مربوط بالرقم'))} +${escapeHtml(st.connected_number || '')}${st.connected_name ? ' — ' + escapeHtml(st.connected_name) : ''}</span>`;
     if (st.number_mismatch) {
-      statusEl.innerHTML += `<div style="color:var(--status-warning-ink); font-size:12px; margin-top:6px;">${escapeHtml(tr(`Connected number differs from entered number (${st.expected_number})`, `الرقم المربوط مختلف عن الرقم المدخل (${st.expected_number})`))}</div>`;
+      statusEl.innerHTML += `<div style="color:var(--status-warning-ink); font-size:13px; margin-top:6px;">${escapeHtml(tr(`Connected number differs from entered number (${st.expected_number})`, `الرقم المربوط مختلف عن الرقم المدخل (${st.expected_number})`))}</div>`;
     }
     btnConnect.style.display = 'none'; btnPair.style.display = 'none'; btnLogout.style.display = '';
   } else if (st.status === 'qr') {
@@ -1681,7 +1779,7 @@ function renderNotifyRecipients() {
   if (!box) return;
   box.innerHTML = notifyRecipients.length
     ? notifyRecipients.map((e, i) => `<span class="email-chip no-i18n">${escapeHtml(e)} <button type="button" data-i="${i}" title="${escapeHtml(tr('Delete', 'حذف'))}">×</button></span>`).join('')
-    : `<span style="font-size: 12px; color: var(--text-muted);">${escapeHtml(tr('No emails yet', 'لا يوجد إيميلات بعد'))}</span>`;
+    : `<span style="font-size: 13px; color: var(--text-muted);">${escapeHtml(tr('No emails yet', 'لا يوجد إيميلات بعد'))}</span>`;
   box.querySelectorAll('button[data-i]').forEach(b => b.addEventListener('click', () => {
     notifyRecipients.splice(Number(b.dataset.i), 1);
     renderNotifyRecipients();
@@ -1723,7 +1821,7 @@ async function loadNotifyLog() {
         <span>${n.status === 'sent' ? '<i class="fa-solid fa-circle-check st-ok"></i>' : '<i class="fa-solid fa-circle-xmark st-bad"></i>'}</span>
         <span class="no-i18n">${escapeHtml(n.subject || n.type)}</span>
         <span style="color: var(--text-muted);">${formatTime(n.created_at)}</span>
-        ${n.error ? `<div class="no-i18n" style="color:var(--status-danger-ink); font-size: 11px; width: 100%;">${escapeHtml(n.error)}</div>` : ''}
+        ${n.error ? `<div class="no-i18n" style="color:var(--status-danger-ink); font-size: 13px; width: 100%;">${escapeHtml(n.error)}</div>` : ''}
       </div>`).join('') : `<span style="color: var(--text-muted);">${escapeHtml(tr('No notifications yet', 'لا يوجد إشعارات بعد'))}</span>`;
   } catch (e) { /* ignore */ }
 }
@@ -1755,7 +1853,7 @@ document.getElementById('btn-run-health')?.addEventListener('click', async () =>
   const box = document.getElementById('health-results');
   const btn = document.getElementById('btn-run-health');
   btn.disabled = true;
-  box.innerHTML = `<div style="color: var(--text-muted); font-size: 13px;"><i class="fa-solid fa-spinner fa-spin"></i> ${escapeHtml(tr('Checking... (up to 25 seconds)', 'جاري الفحص... (حتى 25 ثانية)'))}</div>`;
+  box.innerHTML = `<div style="color: var(--text-muted); font-size: 14px;"><i class="fa-solid fa-spinner fa-spin"></i> ${escapeHtml(tr('Checking... (up to 25 seconds)', 'جاري الفحص... (حتى 25 ثانية)'))}</div>`;
   try {
     const res = await fetch('/api/health');
     const data = await res.json();
@@ -1808,7 +1906,7 @@ function renderTeam() {
       <strong class="no-i18n">${escapeHtml(m.name)}</strong>
       <span class="no-i18n" style="direction: ltr; color: var(--text-muted);">${escapeHtml(m.email)}</span>
       <button type="button" class="btn btn-secondary btn-sm btn-danger-ghost" data-remove="${i}" title="${escapeHtml(tr('Delete', 'حذف'))}"><i class="fa-solid fa-trash"></i></button>
-    </div>`).join('') : `<span style="font-size: 12px; color: var(--text-muted);">${escapeHtml(tr('No agents — emails go to the admins.', 'لا يوجد موظفون — تُرسل الرسائل إلى بريد الإدارة.'))}</span>`;
+    </div>`).join('') : `<span style="font-size: 13px; color: var(--text-muted);">${escapeHtml(tr('No agents — emails go to the admins.', 'لا يوجد موظفون — تُرسل الرسائل إلى بريد الإدارة.'))}</span>`;
   box.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => { teamMembers.splice(Number(b.dataset.remove), 1); renderTeam(); showToast(tr('Click "Save settings" to apply', 'اضغط "حفظ وتحديث الإعدادات" للتثبيت'), 'info'); }));
   box.querySelectorAll('[data-active]').forEach(cb => cb.addEventListener('change', () => { teamMembers[Number(cb.dataset.active)].active = cb.checked; }));
 }
@@ -1980,7 +2078,7 @@ document.addEventListener('click', async (e) => {
 // ---------------- Phone app shell
 function isPhone() { return window.matchMedia('(max-width: 900px)').matches; }
 
-document.querySelectorAll('.tabbar .tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+document.querySelectorAll('.tabbar .tab[data-tab]').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
 
 // Customer details as a bottom sheet inside a conversation.
 const closeSheet = () => document.body.classList.remove('sheet-open');
@@ -1994,7 +2092,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet
 function labelTable(table) {
   const heads = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
   table.querySelectorAll('tbody tr').forEach(trRow => {
-    [...trRow.children].forEach((td, i) => { if (heads[i] && td.tagName === 'TD') td.dataset.label = heads[i]; });
+    [...trRow.children].forEach((td, i) => { if (heads[i] && td.tagName === 'TD' && td.colSpan === 1) td.dataset.label = heads[i]; });
   });
 }
 document.querySelectorAll('table.data-table').forEach(table => {
@@ -2006,6 +2104,7 @@ document.querySelectorAll('table.data-table').forEach(table => {
 // Short title follows the screen size.
 window.matchMedia('(max-width: 900px)').addEventListener('change', () => switchTab(currentTab));
 document.body.dataset.tab = currentTab;
+renderTabTitle();
 if (isPhone()) switchTab(currentTab);
 
 // ---------------- AI voice call: result on the customer, link for staff
@@ -2169,11 +2268,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && cu
 
 // Re-render dynamic views seamlessly when switching EN ⇄ AR.
 window.addEventListener('atlead:langchange', () => {
+  renderTabTitle();
   if (lastSettings) updateNavbarPills(lastSettings);
   if (currentTab === 'inbox') {
     renderConversationList();
     if (activeConvId) selectConversation(activeConvId);
   }
+  if (currentTab === 'home') window.renderHome?.();
   if (lastLeads && currentTab === 'crm') renderLeadsTable(lastLeads);
   if (lastComments && currentTab === 'comments') renderCommentsTable(lastComments);
   if (lastKnowledge && currentTab === 'knowledge') renderKnowledge(lastKnowledge);
@@ -2300,7 +2401,7 @@ document.getElementById('btn-sim-reset')?.addEventListener('click', () => {
   document.getElementById('sim-meta-prob').textContent = '-';
   document.getElementById('sim-meta-class').textContent = '-';
   document.getElementById('sim-approval-box').style.display = 'none';
-  document.getElementById('sim-trace-list').innerHTML = `<span style="color: var(--text-muted); font-size: 12px;">${escapeHtml(tr('No agent steps executed yet.', 'لم تُنفّذ خطوات وكيل بعد.'))}</span>`;
+  document.getElementById('sim-trace-list').innerHTML = `<span style="color: var(--text-muted); font-size: 13px;">${escapeHtml(tr('No agent steps executed yet.', 'لم تُنفّذ خطوات وكيل بعد.'))}</span>`;
 });
 
 document.getElementById('sim-form')?.addEventListener('submit', (e) => {

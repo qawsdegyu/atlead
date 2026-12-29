@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#ECEFF4">
+  <meta name="theme-color" content="#FFFFFF">
   <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png">
   <link rel="icon" type="image/png" sizes="64x64" href="/brand/favicon-64.png">
   <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
@@ -21,7 +21,7 @@
       if (t === 'dark') {
         document.documentElement.dataset.theme = 'dark';
         var tc = document.querySelector('meta[name="theme-color"]');
-        if (tc) tc.setAttribute('content', '#16171A');
+        if (tc) tc.setAttribute('content', '#1A1A1D');
         var sb = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
         if (sb) sb.setAttribute('content', 'black-translucent');
       }
@@ -29,6 +29,7 @@
   </script>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="forms.css">
+  <link rel="stylesheet" href="dashboard.css">
   <!-- Font Awesome Icons -->
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -45,71 +46,56 @@
     <aside class="sidebar">
       <div class="sidebar-header">
         <div class="brand-lockup">
-          <div class="brand-text">
-            <img src="brand/atlead-wordmark.png" onerror="this.onerror=null;this.src='/brand/atlead-wordmark.png';" alt="atlead." class="brand-logo">
-            <span class="brand-tag no-i18n">FROM LEADS <b>TO REVENUE</b></span>
-          </div>
+          <img src="/brand/atlead-logo.png" alt="atlead." class="brand-logo">
         </div>
         <button type="button" id="sidebar-collapse-btn" class="sidebar-collapse-btn" title="Collapse sidebar" aria-label="Collapse sidebar">
           <i class="fa-solid fa-angles-left dir-arrow"></i>
         </button>
       </div>
 
-      <div class="nav-scroll">
-        <div class="nav-group">
-          <div class="nav-group-label">Messaging &amp; Sales</div>
-          <ul class="nav-links">
-            <li class="nav-item active" data-tab="inbox" title="Unified Inbox">
-              <span class="nav-icon-wrap"><i class="fa-solid fa-comments"></i></span>
-              <span class="nav-label">Unified Inbox</span>
-              <span class="nav-badge no-i18n" id="nav-inbox-count" style="display: none;">0</span>
-            </li>
-            <li class="nav-item" data-tab="crm" title="Deals &amp; CRM">
-              <span class="nav-icon-wrap"><i class="fa-solid fa-users-gear"></i></span>
-              <span class="nav-label">Deals &amp; CRM</span>
-            </li>
-            <li class="nav-item" data-tab="comments" title="Comments &amp; Auto-DM">
-              <span class="nav-icon-wrap"><i class="fa-solid fa-comment-dots"></i></span>
-              <span class="nav-label">Comments &amp; Auto-DM</span>
-            </li>
-            <li class="nav-item" data-tab="forms" title="Forms &amp; AI follow-up"><span class="nav-icon-wrap"><i class="fa-regular fa-rectangle-list"></i></span><span class="nav-label">Forms &amp; AI follow-up</span></li>
-            <li class="nav-item" data-tab="reels" title="Reels &amp; Keywords">
-              <span class="nav-icon-wrap"><i class="fa-solid fa-clapperboard"></i></span>
-              <span class="nav-label">Reels &amp; Keywords</span>
-            </li>
-          </ul>
-        </div>
-
-        <div class="nav-group">
-          <div class="nav-group-label">Growth &amp; AI</div>
-          <ul class="nav-links">
-            <li class="nav-item" data-tab="marketing" title="Smart Marketing &amp; Scheduling">
-              <span class="nav-icon-wrap"><i class="fa-solid fa-bullhorn"></i></span>
-              <span class="nav-label">Smart Marketing &amp; Scheduling</span>
-            </li>
-            <li class="nav-item" data-tab="knowledge" title="Knowledge Base &amp; Portfolio">
-              <span class="nav-icon-wrap"><i class="fa-solid fa-book-open"></i></span>
-              <span class="nav-label">Knowledge Base &amp; Portfolio</span>
-            </li>
-          </ul>
-        </div>
-
-        <div class="nav-group">
-          <div class="nav-group-label">Configuration</div>
-          <ul class="nav-links">
-            <li class="nav-item" data-tab="settings" title="Integrations &amp; APIs">
-              <span class="nav-icon-wrap"><i class="fa-solid fa-sliders"></i></span>
-              <span class="nav-label">Integrations &amp; APIs</span>
-            </li>
-          </ul>
-        </div>
-      </div>
+      <nav class="nav-scroll" aria-label="Navigation">
+        <ul class="nav-links">
+          <li class="nav-item active" data-tab="home" title="Home" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-solid fa-house"></i></span>
+            <span class="nav-label">Home</span>
+          </li>
+          <li class="nav-item" data-tab="inbox" title="Conversations" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-regular fa-comment"></i></span>
+            <span class="nav-label">Conversations</span>
+            <span class="nav-badge no-i18n" id="nav-inbox-count" style="display: none;">0</span>
+          </li>
+          <li class="nav-item" data-tab="crm" title="Customers" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-solid fa-user-group"></i></span>
+            <span class="nav-label">Customers</span>
+          </li>
+          <li class="nav-item" data-tab="comments" title="Comments &amp; reels" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-regular fa-comment-dots"></i></span>
+            <span class="nav-label">Comments &amp; reels</span>
+          </li>
+          <li class="nav-item" data-tab="forms" title="Forms" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-regular fa-rectangle-list"></i></span>
+            <span class="nav-label">Forms</span>
+          </li>
+          <li class="nav-item" data-tab="marketing" title="Marketing" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-solid fa-bullhorn"></i></span>
+            <span class="nav-label">Marketing</span>
+          </li>
+          <li class="nav-item" data-tab="knowledge" title="Bot knowledge" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-solid fa-book-open"></i></span>
+            <span class="nav-label">Bot knowledge</span>
+          </li>
+          <li class="nav-item" data-tab="settings" title="Settings" role="button" tabindex="0">
+            <span class="nav-icon-wrap"><i class="fa-solid fa-sliders"></i></span>
+            <span class="nav-label">Settings</span>
+          </li>
+        </ul>
+      </nav>
 
       <div class="sidebar-footer">
         <div class="system-status-card">
           <div class="system-status">
-            <div class="status-dot"></div>
-            <span>System: Online</span>
+            <div class="status-dot" id="bot-live-dot"></div>
+            <span id="bot-live-label">Checking the connections...</span>
           </div>
         </div>
       </div>
@@ -119,14 +105,35 @@
 
     <!-- PHONE TAB BAR -->
     <nav class="tabbar" id="tabbar" aria-label="Navigation">
-      <button type="button" class="tab active" data-tab="inbox"><i class="fa-solid fa-comments"></i><span>Inbox</span></button>
-      <button type="button" class="tab" data-tab="crm"><i class="fa-solid fa-users"></i><span>Customers</span></button>
-      <button type="button" class="tab" data-tab="comments"><i class="fa-solid fa-comment-dots"></i><span>Comments</span></button>
-      <button type="button" class="tab" data-tab="forms"><i class="fa-regular fa-rectangle-list"></i><span>Forms</span></button>
+      <button type="button" class="tab active" data-tab="home"><i class="fa-solid fa-house"></i><span>Home</span></button>
+      <button type="button" class="tab" data-tab="inbox"><i class="fa-regular fa-comment"></i><span>Conversations</span></button>
+      <button type="button" class="tab" data-tab="crm"><i class="fa-solid fa-user-group"></i><span>Customers</span></button>
       <button type="button" class="tab" data-tab="marketing"><i class="fa-solid fa-bullhorn"></i><span>Marketing</span></button>
-      <button type="button" class="tab" data-tab="knowledge"><i class="fa-solid fa-book-open"></i><span>Knowledge</span></button>
-      <button type="button" class="tab" data-tab="settings"><i class="fa-solid fa-sliders"></i><span>Settings</span></button>
+      <button type="button" class="tab" id="tab-more" aria-expanded="false" aria-controls="more-menu"><i class="fa-solid fa-ellipsis"></i><span>More</span></button>
     </nav>
+    <dialog id="payment-dialog" class="pay-dialog" aria-labelledby="payment-title">
+    <form id="payment-form">
+      <h2 class="home-title" id="payment-title">Record a payment</h2>
+      <label class="form-label"><span>Customer</span><select class="form-control no-i18n" id="payment-lead" required></select></label>
+      <div class="pay-row">
+        <label class="form-label"><span>Amount (JOD)</span><input class="form-control num" id="payment-amount" type="number" inputmode="decimal" min="0.001" max="1000000" step="0.001" dir="ltr" required></label>
+        <label class="form-label"><span>Date paid</span><input class="form-control" id="payment-date" type="date" required></label>
+      </div>
+      <p class="pay-error no-i18n" id="payment-error" role="alert" hidden></p>
+      <div class="pay-actions">
+        <button type="submit" class="btn btn-primary" id="payment-save">Save payment</button>
+        <button type="button" class="btn btn-secondary" id="payment-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="more-backdrop" id="more-backdrop"></div>
+    <div class="more-menu" id="more-menu" role="menu">
+      <button type="button" role="menuitem" data-more="comments"><i class="fa-regular fa-comment-dots"></i><span>Comments &amp; reels</span></button>
+      <button type="button" role="menuitem" data-more="forms"><i class="fa-regular fa-rectangle-list"></i><span>Forms</span></button>
+      <button type="button" role="menuitem" data-more="knowledge"><i class="fa-solid fa-book-open"></i><span>Bot knowledge</span></button>
+      <button type="button" role="menuitem" data-more="settings"><i class="fa-solid fa-sliders"></i><span>Settings</span></button>
+    </div>
 
     <!-- MAIN CONTENT -->
     <main class="main-content">
@@ -135,12 +142,77 @@
       <header class="top-navbar">
         <div class="top-navbar-title">
           <button type="button" class="nav-toggle" id="nav-toggle" aria-label="Menu"><i class="fa-solid fa-bars"></i></button>
-          <img src="brand/atlead-wordmark.png" onerror="this.onerror=null;this.src='/brand/atlead-wordmark.png';" alt="atlead." class="topbar-logo">
-          <h2 id="current-tab-title">Unified Inbox</h2>
+          <img src="/brand/atlead-logo.png" alt="atlead." class="topbar-logo">
+          <h2 id="current-tab-title" class="no-i18n">Home</h2>
         </div>
 
         <div class="top-navbar-actions">
-          <div class="top-badges">
+          <div class="theme-segmented" id="theme-toggle" role="group" aria-label="Theme switch" title="Switch theme">
+            <button type="button" class="theme-seg active" data-theme-choice="light" title="Light theme" aria-label="Light theme" aria-pressed="true">
+              <i class="fa-solid fa-sun"></i>
+              <span class="theme-seg-label">Light</span>
+            </button>
+            <button type="button" class="theme-seg" data-theme-choice="dark" title="Dark theme" aria-label="Dark theme" aria-pressed="false">
+              <i class="fa-solid fa-moon"></i>
+              <span class="theme-seg-label">Dark</span>
+            </button>
+          </div>
+
+          <div class="lang-segmented no-i18n" id="lang-toggle" role="group" aria-label="Language switch">
+            <button type="button" class="lang-seg active" data-lang="en">EN</button>
+            <button type="button" class="lang-seg" data-lang="ar">العربية</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- 0. HOME -->
+      <section class="view-panel active" id="view-home">
+        <div class="home-bar">
+          <label class="home-search">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="search" id="home-search" placeholder="Find a customer or number" autocomplete="off">
+          </label>
+          <div class="home-search-results" id="home-search-results" hidden></div>
+          <div class="home-bar-actions">
+            <button type="button" class="btn btn-secondary" id="home-test-bot"><i class="fa-solid fa-flask"></i> <span>Test the bot</span></button>
+            <button type="button" class="btn btn-primary" id="home-new-post"><i class="fa-solid fa-plus"></i> <span>New post</span></button>
+          </div>
+        </div>
+
+        <section class="home-sales" aria-labelledby="home-sales-title">
+          <div class="home-sales-head">
+            <h1 class="home-title" id="home-sales-title">Sales</h1>
+            <button type="button" class="btn btn-secondary btn-sm" id="home-add-payment">Record a payment</button>
+          </div>
+          <div id="home-sales-body" class="no-i18n"></div>
+        </section>
+
+        <div class="home-cols">
+          <section class="home-waiting" aria-labelledby="home-title">
+            <h2 id="home-title" class="home-title no-i18n"></h2>
+            <p id="home-sub" class="page-lede no-i18n"></p>
+            <ul id="home-waiting" class="home-list"></ul>
+          </section>
+          <div class="home-side">
+            <section>
+              <h3 class="panel-title">Today's appointments</h3>
+              <ul id="home-appointments" class="home-appts"></ul>
+            </section>
+            <section>
+              <h3 class="panel-title">Customers</h3>
+              <dl class="home-figures">
+                <div><dt>New conversations this week</dt><dd id="home-stat-new" class="num no-i18n">0</dd></div>
+                <div><dt>Close to buying (75% or more)</dt><dd id="home-stat-hot" class="num no-i18n">0</dd></div>
+                <div><dt>With an agent</dt><dd id="home-stat-ready" class="num no-i18n">0</dd></div>
+                <div><dt>Purchased since the start</dt><dd id="home-stat-won" class="num no-i18n">0</dd></div>
+              </dl>
+            </section>
+            <section>
+              <div class="panel-head">
+                <h3 class="panel-title">Connections</h3>
+                <button type="button" class="btn-link" data-goto="settings">Manage</button>
+              </div>
+            <div class="home-chips">
             <div class="status-chip info" id="pill-meta" title="Meta connection (Facebook &amp; Instagram)">
               <span class="status-indicator"></span>
               <i class="fa-brands fa-meta"></i>
@@ -162,27 +234,13 @@
               <span>Google Sheets</span>
             </div>
           </div>
-
-          <div class="theme-segmented" id="theme-toggle" role="group" aria-label="Theme switch" title="Switch theme">
-            <button type="button" class="theme-seg active" data-theme-choice="light" title="Light theme" aria-label="Light theme" aria-pressed="true">
-              <i class="fa-solid fa-sun"></i>
-              <span class="theme-seg-label">Light</span>
-            </button>
-            <button type="button" class="theme-seg" data-theme-choice="dark" title="Dark theme" aria-label="Dark theme" aria-pressed="false">
-              <i class="fa-solid fa-moon"></i>
-              <span class="theme-seg-label">Dark</span>
-            </button>
-          </div>
-
-          <div class="lang-segmented no-i18n" id="lang-toggle" role="group" aria-label="Language switch">
-            <button type="button" class="lang-seg active" data-lang="en">EN</button>
-            <button type="button" class="lang-seg" data-lang="ar">العربية</button>
+            </section>
           </div>
         </div>
-      </header>
+      </section>
 
       <!-- 1. INBOX TAB (Omnichannel Inbox) -->
-      <section class="view-panel active" id="view-inbox">
+      <section class="view-panel" id="view-inbox">
         <div class="inbox-layout">
 
           <!-- Conversation List -->
@@ -201,6 +259,7 @@
               </div>
               <div class="filter-tags">
                 <span class="filter-chip active" data-filter="all">All</span>
+                <span class="filter-chip" data-filter="waiting">Waiting for you</span>
                 <span class="filter-chip" data-filter="whatsapp">WhatsApp</span>
                 <span class="filter-chip" data-filter="instagram_dm">Instagram</span>
                 <span class="filter-chip" data-filter="facebook_messenger">Messenger</span>
@@ -231,6 +290,7 @@
                 <div id="active-chat-badge-area">
                   <!-- Bot status badge -->
                 </div>
+                <button type="button" class="btn btn-secondary" id="btn-toggle-bot" style="display: none;"></button>
                 <button type="button" class="chat-info-btn" id="chat-info" aria-label="Customer details" title="Customer details"><i class="fa-solid fa-circle-info"></i></button>
                 <button type="button" class="btn btn-secondary btn-sm btn-danger-ghost" id="btn-delete-chat" title="Delete conversation" style="display: none;"><i class="fa-solid fa-trash"></i></button>
               </div>
@@ -248,8 +308,9 @@
 
             <!-- Manual Reply Composer -->
             <div class="chat-composer-wrap">
+              <p class="composer-hint" id="composer-hint"></p>
               <form class="chat-input-area" id="manual-reply-form">
-                <input type="text" id="manual-reply-text" class="chat-input" placeholder="Type a manual reply as a human agent..." autocomplete="off">
+                <input type="text" id="manual-reply-text" class="chat-input" placeholder="Write your reply to the customer" autocomplete="off">
                 <button type="submit" class="btn btn-primary btn-sm">
                   <i class="fa-solid fa-paper-plane"></i>
                   <span>Send</span>
@@ -270,9 +331,6 @@
                   <h4 class="bot-card-title">Chatbot auto-reply</h4>
                   <span class="bot-card-sub" id="bot-status-label">On</span>
                 </div>
-                <button type="button" class="btn btn-danger btn-sm" id="btn-toggle-bot">
-                  <i class="fa-solid fa-pause"></i> Pause bot
-                </button>
               </div>
               <div id="handoff-alert-box" class="handoff-alert" style="display: none;">
                 <i class="fa-solid fa-bell"></i> The customer reached the deal stage; the bot stopped automatically until a human agent takes over.
@@ -294,7 +352,7 @@
             <div class="glass-card side-profile-card">
               <h4 class="side-section-heading">
                 <i class="fa-solid fa-id-card-clip"></i>
-                <span>Customer profile &amp; qualification</span>
+                <span>Customer profile</span>
               </h4>
 
               <div class="score-overview-tile">
@@ -311,6 +369,11 @@
               <div class="lead-metric">
                 <span class="lead-metric-title">Stage:</span>
                 <span class="lead-metric-value" id="side-lead-stage">-</span>
+              </div>
+
+              <div class="lead-metric">
+                <span class="lead-metric-title">Phone:</span>
+                <span class="lead-metric-value no-i18n" id="side-lead-phone" dir="ltr">-</span>
               </div>
 
               <div class="side-field-block">
@@ -335,7 +398,7 @@
               </div>
 
               <div class="side-actions-row">
-                <button class="btn btn-secondary" style="flex: 1; font-size: 12.5px;" id="btn-sync-current-lead">
+                <button class="btn btn-secondary" style="flex: 1; font-size: 13px;" id="btn-sync-current-lead">
                   <i class="fa-solid fa-cloud-arrow-up"></i>
                   <span>Push to Google Sheet</span>
                 </button>
@@ -351,7 +414,7 @@
       <section class="view-panel" id="view-crm">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 12px;">
           <div>
-            <p class="page-lede">Every customer, their buying score and stage — synced with Google Sheets.</p>
+            <p class="page-lede">Every customer, their stage and how likely they are to buy.</p>
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button class="btn btn-secondary" data-export="leads">
@@ -360,75 +423,41 @@
             </button>
             <button class="btn btn-secondary" id="btn-open-sheet-script-modal">
               <i class="fa-brands fa-google"></i>
-              <span>How to connect Google Sheet</span>
+              <span>Connect Google Sheet</span>
             </button>
             <button class="btn btn-primary" id="btn-sync-all-sheets">
               <i class="fa-solid fa-arrows-rotate"></i>
-              <span>Sync all deals to Google Sheet</span>
+              <span>Sync with Google Sheets</span>
             </button>
           </div>
         </div>
 
-        <!-- Metrics Overview -->
-        <div class="grid-4" style="margin-bottom: 20px;">
-          <div class="stat-card">
-            <div>
-              <div class="stat-title">Total conversations</div>
-              <div class="stat-val" id="stat-total-convs">0</div>
-            </div>
-            <div class="stat-icon is-info">
-              <i class="fa-solid fa-comments"></i>
-            </div>
+        <div class="crm-bar">
+          <div class="seg" role="group" aria-label="View">
+            <button type="button" class="active" data-crm-view="table" aria-pressed="true"><i class="fa-solid fa-table-list"></i> <span>Table</span></button>
+            <button type="button" data-crm-view="stages" aria-pressed="false"><i class="fa-solid fa-table-columns"></i> <span>Stages</span></button>
           </div>
-
-          <div class="stat-card">
-            <div>
-              <div class="stat-title">Qualified (Hot Leads)</div>
-              <div class="stat-val" id="stat-hot-leads">0</div>
-            </div>
-            <div class="stat-icon is-danger">
-              <i class="fa-solid fa-fire"></i>
-            </div>
-          </div>
-
-          <div class="stat-card">
-            <div>
-              <div class="stat-title">Ready to close (Deals)</div>
-              <div class="stat-val" id="stat-handed-deals">0</div>
-            </div>
-            <div class="stat-icon is-success">
-              <i class="fa-solid fa-handshake"></i>
-            </div>
-          </div>
-
-          <div class="stat-card">
-            <div>
-              <div class="stat-title">Synced to Google Sheet</div>
-              <div class="stat-val" id="stat-synced-sheets">0</div>
-            </div>
-            <div class="stat-icon is-warning">
-              <i class="fa-solid fa-file-excel"></i>
-            </div>
-          </div>
+          <label class="home-search crm-search">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="search" id="crm-search" placeholder="Name or number" autocomplete="off">
+          </label>
         </div>
 
+        <!-- Stages board -->
+        <div class="crm-board" id="crm-board" hidden></div>
+
         <!-- Deals Table -->
-        <div class="data-table-container">
+        <div class="data-table-container" id="crm-table-wrap">
           <table class="data-table">
             <thead>
               <tr>
-                <th>Customer name</th>
-                <th>Phone / account</th>
-                <th>Channel</th>
+                <th>Customer</th>
                 <th>Stage</th>
-                <th>Classification</th>
                 <th>Buying probability</th>
-                <th>Identified problem</th>
-                <th>Proposed solution</th>
-                <th>Purchase status</th>
+                <th>Problem</th>
                 <th>Agent</th>
-                <th>Google Sheet sync</th>
-                <th>Actions</th>
+                <th>Last contact</th>
+                <th>Conversation</th>
               </tr>
             </thead>
             <tbody id="crm-leads-table-body">
@@ -440,28 +469,28 @@
 
       <!-- 3. COMMENTS & AUTO-DM TAB -->
       <section class="view-panel" id="view-comments">
-        <div class="grid-2" style="margin-bottom: 20px; align-items: center;">
+        <div class="seg page-seg" role="group" aria-label="Comments &amp; reels">
+          <button type="button" class="active" data-goto="comments"><span>Incoming comments</span></button>
+          <button type="button" data-goto="reels"><span>Keywords and reels</span></button>
+        </div>
+        <div class="page-row">
           <div>
             <p class="page-lede">The bot replies to comments and messages everyone who is interested.</p>
           </div>
           <div style="display: flex; justify-content: flex-end; align-items: center; gap: 8px;">
-            <button class="btn btn-secondary" type="button" onclick="switchTab('reels')">
-              <i class="fa-solid fa-clapperboard"></i>
-              <span>Reels &amp; Keywords</span>
-            </button>
             <button class="btn btn-secondary" data-export="comments">
               <i class="fa-solid fa-file-excel"></i>
               <span>Download Excel</span>
             </button>
             <button class="btn btn-primary" id="btn-simulate-comment-modal">
-              <i class="fa-solid fa-wand-magic-sparkles"></i>
+              <i class="fa-solid fa-pen"></i>
               <span>Try a comment</span>
             </button>
           </div>
         </div>
 
         <div class="glass-card">
-          <h4 style="margin-bottom: 14px;">
+          <h4 class="card-heading">
             <i class="fa-solid fa-list-check" style="color: var(--primary);"></i>
             Incoming comments &amp; DM actions
           </h4>
@@ -490,6 +519,10 @@
 
       <!-- 3b. REELS & KEYWORD RULES -->
       <section class="view-panel" id="view-reels">
+        <div class="seg page-seg" role="group" aria-label="Comments &amp; reels">
+          <button type="button" data-goto="comments"><span>Incoming comments</span></button>
+          <button type="button" class="active" data-goto="reels"><span>Keywords and reels</span></button>
+        </div>
         <div class="rl-head">
           <p class="page-lede">When someone comments a keyword on your reel, the bot replies under the comment and sends them your message, link, file or the free consultation form.</p>
           <div class="rl-head-actions">
@@ -559,7 +592,7 @@
           </div>
           <div style="display: flex; gap: 8px; flex-wrap: wrap;">
             <button class="btn btn-secondary" id="mk-btn-send-brief"><i class="fa-brands fa-telegram"></i> <span>Send today's ideas to Telegram</span></button>
-            <button class="btn btn-primary" id="mk-btn-new-plan"><i class="fa-solid fa-wand-magic-sparkles"></i> <span>New post</span></button>
+            <button class="btn btn-primary" id="mk-btn-new-plan"><i class="fa-solid fa-pen"></i> <span>New post</span></button>
           </div>
         </div>
 
@@ -578,7 +611,7 @@
           <div class="mk-steps" id="mk-steps"></div>
           <div class="glass-card" id="mk-wizard-body">
             <div class="mk-empty">
-              <i class="fa-solid fa-wand-magic-sparkles"></i>
+              <i class="fa-solid fa-pen"></i>
               <p>No post in progress. Press <b>New post</b> and we will study the market and suggest 3 topics.</p>
             </div>
           </div>
@@ -592,7 +625,7 @@
               <p class="card-sub" style="margin:0;">21 designs matching your page identity and logo: social, ads, print, digital, and merch. Generator: Nano Banana Pro.</p>
             </div>
             <div class="mk-actions" style="margin:0;">
-              <button class="btn btn-primary" id="mk-kit-start"><i class="fa-solid fa-wand-magic-sparkles"></i> <span>Design every medium</span></button>
+              <button class="btn btn-primary" id="mk-kit-start"><i class="fa-solid fa-pen"></i> <span>Design every medium</span></button>
             </div>
           </div>
           <div id="mk-kit-progress"></div>
@@ -716,37 +749,53 @@
 
       <!-- 5. KNOWLEDGE BASE & PORTFOLIO TAB -->
       <section class="view-panel" id="view-knowledge">
-        <div style="margin-bottom: 20px;">
-          <p class="page-lede">The bot answers only from these files — edits apply immediately.</p>
+        <div class="page-row">
+          <p class="page-lede">The bot answers only from these files. Edits apply immediately.</p>
+          <div class="page-row-actions">
+            <button type="button" class="btn btn-secondary" id="kb-open-new"><i class="fa-solid fa-plus"></i> <span>New file</span></button>
+          </div>
         </div>
 
-        <!-- Extra knowledge (editable) -->
-        <div class="glass-card">
-          <h4 style="margin-bottom: 6px;">
-            <i class="fa-solid fa-pen-to-square" style="color: var(--status-success-ink);"></i>
-            Company files and extra info
-          </h4>
-          <p id="kb-docs-status" style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;"></p>
-          <div id="kb-documents-editor" style="display: grid; gap: 14px; margin-bottom: 16px;"></div>
-          <details class="glass-card" style="padding: 14px; margin-bottom: 16px; background: var(--bg-app);">
-            <summary style="cursor: pointer; font-size: 13.5px; font-weight: 600;"><i class="fa-solid fa-plus" style="margin-inline-end: 6px;"></i> Add a new document</summary>
-            <input type="text" id="kb-new-doc-title" class="form-control" placeholder="Document title" style="margin: 12px 0 8px;">
-            <textarea id="kb-new-doc-content" class="form-control" rows="6" placeholder="Paste the document text here — the bot answers from it right after saving."></textarea>
-            <button type="button" class="btn btn-primary" id="kb-new-doc-save" style="margin-top: 8px;"><i class="fa-solid fa-floppy-disk"></i> Add document</button>
-          </details>
-          <textarea class="form-control no-i18n" id="kb-extra-text" rows="6" placeholder="e.g. this month's offer / working hours / a new service — the bot answers from anything you write here."></textarea>
-          <button class="btn btn-primary" id="kb-extra-save" style="margin-top: 10px;">
-            <i class="fa-solid fa-floppy-disk"></i> Save information
-          </button>
-        </div>
+        <div class="kb-layout">
+          <nav class="panel kb-files" aria-label="Files">
+            <ul id="kb-file-list"></ul>
+          </nav>
 
-        <!-- System Prompt Preview -->
-        <div class="glass-card">
-          <h4 style="margin-bottom: 10px;">
-            <i class="fa-solid fa-code" style="color: var(--primary);"></i>
-            The full instructions the bot sees
-          </h4>
-          <textarea class="form-control no-i18n" id="kb-system-prompt-preview" rows="8" readonly style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.6;"></textarea>
+          <div class="kb-main">
+            <div class="panel" id="kb-new-card" hidden>
+              <h3 class="panel-title">New file</h3>
+              <input type="text" id="kb-new-doc-title" class="form-control" placeholder="Document title" style="margin: 12px 0 8px;">
+              <textarea id="kb-new-doc-content" class="form-control" rows="8" placeholder="Paste the document text here — the bot answers from it right after saving."></textarea>
+              <button type="button" class="btn btn-primary" id="kb-new-doc-save" style="margin-top: 12px;"><i class="fa-solid fa-floppy-disk"></i> Add document</button>
+            </div>
+
+            <div id="kb-documents-editor"></div>
+
+            <div class="panel" id="kb-extra-card" hidden>
+              <h3 class="panel-title">Quick information</h3>
+              <p class="page-lede" style="margin-bottom: 12px;">Short facts that change often, like this month's offer.</p>
+              <textarea class="form-control no-i18n" id="kb-extra-text" rows="8" placeholder="e.g. this month's offer / working hours / a new service — the bot answers from anything you write here."></textarea>
+              <button class="btn btn-primary" id="kb-extra-save" style="margin-top: 12px;">
+                <i class="fa-solid fa-floppy-disk"></i> Save information
+              </button>
+            </div>
+
+            <div class="panel" id="kb-prompt-card" hidden>
+              <h3 class="panel-title">The full instructions the bot sees</h3>
+              <p id="kb-docs-status" class="form-hint" style="margin-bottom: 12px;"></p>
+              <textarea class="form-control no-i18n" id="kb-system-prompt-preview" rows="16" readonly style="font-size: 13px; line-height: 1.7;"></textarea>
+            </div>
+          </div>
+
+          <section class="panel kb-tester" aria-labelledby="kb-tester-title">
+            <h3 class="panel-title" id="kb-tester-title">Test the bot</h3>
+            <div class="kb-test-log" id="kb-test-log" aria-live="polite"><p class="kb-test-empty">Ask like a customer and see what the bot answers.</p></div>
+            <form id="kb-test-form">
+              <input type="text" id="kb-test-input" class="form-control" placeholder="Ask like a customer" autocomplete="off">
+              <button type="submit" class="btn btn-primary" id="kb-test-send">Ask</button>
+            </form>
+            <button type="button" class="btn-link" id="kb-test-full">Open the full test window</button>
+          </section>
         </div>
       </section>
 
@@ -756,15 +805,32 @@
           <div>
             <p class="page-lede">Connected accounts and bot behavior. Edit, then save.</p>
           </div>
-          <button class="btn btn-primary" id="btn-save-all-settings">
+          <button type="button" class="btn btn-primary" id="btn-save-all-settings">
             <i class="fa-solid fa-floppy-disk"></i>
             <span>Save settings</span>
           </button>
         </div>
 
+        <div class="set-layout">
+        <nav class="set-nav" aria-label="Settings sections">
+          <button type="button" data-set="connect" class="active"><i class="fa-solid fa-plug"></i><span>Connections</span></button>
+          <button type="button" data-set="bot"><i class="fa-regular fa-comment-dots"></i><span>Bot behaviour</span></button>
+          <button type="button" data-set="team"><i class="fa-solid fa-users"></i><span>Team and hours</span></button>
+          <button type="button" data-set="alerts"><i class="fa-regular fa-bell"></i><span>Alerts</span></button>
+          <button type="button" data-set="data"><i class="fa-solid fa-download"></i><span>Data and backups</span></button>
+        </nav>
+        <div class="set-body" id="set-body" data-active="connect">
+
+        <button type="button" class="btn-link set-back" id="set-back" hidden><i class="fa-solid fa-arrow-left dir-arrow"></i> <span>All connections</span></button>
+        <div class="panel" id="set-conn-list" data-section="connect">
+          <h3 class="panel-title">Connected accounts</h3>
+          <p class="page-lede">Every channel and tool in one place. The technical keys are inside Manage.</p>
+          <ul id="conn-rows" class="conn-rows"></ul>
+        </div>
+
         <!-- Excel Export -->
-        <div class="glass-card">
-          <h4 style="margin-bottom: 12px;"><i class="fa-solid fa-file-excel" style="color: var(--status-success-ink);"></i> Download data (Excel)</h4>
+        <div class="glass-card" data-section="data">
+          <h4 class="card-heading"><i class="fa-solid fa-file-excel" style="color: var(--status-success-ink);"></i> Download data (Excel)</h4>
           <div style="display: flex; flex-wrap: wrap; gap: 8px;">
             <button type="button" class="btn btn-primary btn-sm" data-export="all"><i class="fa-solid fa-download"></i> All data</button>
             <button type="button" class="btn btn-secondary btn-sm" data-export="leads">Customers</button>
@@ -779,8 +845,8 @@
         </div>
 
         <!-- System health check -->
-        <div class="glass-card">
-          <h4 style="margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between;">
+        <div class="glass-card" data-section="connect">
+          <h4 class="card-heading card-heading-split">
             <span><i class="fa-solid fa-stethoscope" style="color: var(--status-success-ink);"></i> System check</span>
             <button type="button" class="btn btn-primary btn-sm" id="btn-run-health"><i class="fa-solid fa-play"></i> Check everything</button>
           </h4>
@@ -792,15 +858,15 @@
           <div class="grid-2">
 
             <!-- Meta (Facebook & Instagram) Settings -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between;">
+            <div class="glass-card" data-section="connect" data-conn="meta">
+              <h4 class="card-heading card-heading-split">
                 <span><i class="fa-brands fa-meta" style="color: var(--brand-meta);"></i> Facebook &amp; Instagram</span>
                 <span style="display: flex; gap: 6px;">
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-meta-diagnose">Check Instagram &amp; comments</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="btn-test-meta-conn">Test connection</button>
                 </span>
               </h4>
-              <div id="meta-diagnose-result" style="display: none; margin-bottom: 14px; font-size: 12.5px; line-height: 1.8;"></div>
+              <div id="meta-diagnose-result" style="display: none; margin-bottom: 14px; font-size: 13px; line-height: 1.8;"></div>
 
               <!-- One-click connect: Facebook Login → permanent Page token with every permission -->
               <div class="meta-connect-box">
@@ -823,9 +889,9 @@
                   </div>
                 </div>
                 <div class="form-group meta-dev-only" style="margin-bottom: 8px;">
-                  <label class="form-label" style="font-size: 12px;">Return link (Valid OAuth Redirect URI):</label>
+                  <label class="form-label" style="font-size: 13px;">Return link (Valid OAuth Redirect URI):</label>
                   <div style="display: flex; gap: 8px;">
-                    <input type="text" id="meta-oauth-redirect" class="form-control" style="font-size: 11px; direction: ltr;" readonly>
+                    <input type="text" id="meta-oauth-redirect" class="form-control" style="font-size: 13px; direction: ltr;" readonly>
                     <button type="button" class="btn btn-secondary btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('meta-oauth-redirect').value); showToast(window.atleadI18n?.lang === 'ar' ? 'تم نسخ الرابط!' : 'Link copied!', 'info');">Copy</button>
                   </div>
                 </div>
@@ -870,38 +936,18 @@
               </div>
 
               <div class="form-group code-copy-box">
-                <label class="form-label" style="font-size: 12px;">Webhook Callback URL:</label>
+                <label class="form-label" style="font-size: 13px;">Webhook Callback URL:</label>
                 <div style="display: flex; gap: 8px;">
-                  <input type="text" id="meta-webhook-url-display" class="form-control" style="font-size: 11px; direction: ltr;" readonly value="http://localhost:3000/webhook/meta">
+                  <input type="text" id="meta-webhook-url-display" class="form-control" style="font-size: 13px; direction: ltr;" readonly value="http://localhost:3000/webhook/meta">
                   <button type="button" class="btn btn-secondary btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('meta-webhook-url-display').value); showToast(window.atleadI18n?.lang === 'ar' ? 'تم نسخ الرابط!' : 'Link copied!', 'info');">Copy</button>
                 </div>
               </div>
 
-              <div style="display: flex; gap: 16px; margin-top: 14px; flex-wrap: wrap;">
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
-                  <input type="checkbox" id="meta-auto-reply-comments" checked>
-                  <span>Auto-reply to comments</span>
-                </label>
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
-                  <input type="checkbox" id="meta-auto-dm-on-interest" checked>
-                  <span>Send a private DM to interested commenters</span>
-                </label>
-              </div>
-
-              <div class="form-group" style="margin-top: 14px;">
-                <label class="form-label">Fallback comment reply</label>
-                <input type="text" id="meta-comment-reply-template" class="form-control">
-              </div>
-              <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Fallback private message</label>
-                <textarea id="meta-auto-dm-template" class="form-control" rows="2"></textarea>
-                <span class="form-hint">Sent only when the AI is unavailable.</span>
-              </div>
             </div>
 
             <!-- WhatsApp Settings -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between;">
+            <div class="glass-card" data-section="connect" data-conn="whatsapp">
+              <h4 class="card-heading card-heading-split">
                 <span><i class="fa-brands fa-whatsapp" style="color: var(--brand-whatsapp);"></i> WhatsApp connection</span>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-test-whatsapp-conn">Test connection</button>
               </h4>
@@ -960,9 +1006,9 @@
                   <input type="text" id="wa-verify-token" class="form-control" value="attlead_whatsapp_verify_token_2026" dir="ltr">
                 </div>
                 <div class="form-group code-copy-box">
-                  <label class="form-label" style="font-size: 12px;">WhatsApp Webhook Callback URL:</label>
+                  <label class="form-label" style="font-size: 13px;">WhatsApp Webhook Callback URL:</label>
                   <div style="display: flex; gap: 8px;">
-                    <input type="text" id="wa-webhook-url-display" class="form-control" style="font-size: 11px; direction: ltr;" readonly value="http://localhost:3000/webhook/whatsapp">
+                    <input type="text" id="wa-webhook-url-display" class="form-control" style="font-size: 13px; direction: ltr;" readonly value="http://localhost:3000/webhook/whatsapp">
                     <button type="button" class="btn btn-secondary btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('wa-webhook-url-display').value); showToast(window.atleadI18n?.lang === 'ar' ? 'تم نسخ الرابط!' : 'Link copied!', 'info');">Copy</button>
                   </div>
                 </div>
@@ -970,8 +1016,8 @@
             </div>
 
             <!-- Bot reply behaviour -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 16px;">
+            <div class="glass-card" data-section="bot">
+              <h4 class="card-heading">
                 <i class="fa-solid fa-reply" style="color: var(--primary);"></i>
                 Reply behaviour (delay &amp; quoting)
               </h4>
@@ -981,18 +1027,18 @@
                 <span class="form-hint">After the customer’s last message. Messages in a row get one reply.</span>
               </div>
               <div style="display:flex; flex-direction:column; gap:10px;">
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
                   <input type="checkbox" id="bot-quote-replies" checked>
                   <span>Reply as a quoted reply to the customer's message</span>
                 </label>
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
                   <input type="checkbox" id="bot-typing-indicator" checked>
                   <span>Show "typing..." and read receipts before replying</span>
                 </label>
               </div>
 
               <div style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color);">
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
                   <input type="checkbox" id="bot-pause-on-human" checked>
                   <span><strong>Pause the bot automatically when an agent replies</strong></span>
                 </label>
@@ -1012,9 +1058,34 @@
               </div>
             </div>
 
+            <!-- Comments behaviour -->
+            <div class="glass-card" data-section="bot">
+              <h4 class="card-heading"><i class="fa-regular fa-comment-dots" style="color: var(--primary);"></i> Replies to comments</h4>
+              <div style="display: flex; gap: 16px; margin-top: 14px; flex-wrap: wrap;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
+                  <input type="checkbox" id="meta-auto-reply-comments" checked>
+                  <span>Auto-reply to comments</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
+                  <input type="checkbox" id="meta-auto-dm-on-interest" checked>
+                  <span>Send a private DM to interested commenters</span>
+                </label>
+              </div>
+
+              <div class="form-group" style="margin-top: 14px;">
+                <label class="form-label">Fallback comment reply</label>
+                <input type="text" id="meta-comment-reply-template" class="form-control">
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label">Fallback private message</label>
+                <textarea id="meta-auto-dm-template" class="form-control" rows="2"></textarea>
+                <span class="form-hint">Sent only when the AI is unavailable.</span>
+              </div>
+            </div>
+
             <!-- Supabase Database Settings -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between;">
+            <div class="glass-card" data-section="connect" data-conn="supabase">
+              <h4 class="card-heading card-heading-split">
                 <span><i class="fa-solid fa-database" style="color: var(--status-success-ink);"></i> Supabase database</span>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-test-supabase-conn">Test Supabase</button>
               </h4>
@@ -1030,7 +1101,7 @@
               </div>
 
               <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
                   <input type="checkbox" id="supa-enabled" checked>
                   <span>Save messages and conversations to Supabase in real time</span>
                 </label>
@@ -1041,7 +1112,7 @@
 
               <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-color);">
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-                  <strong style="font-size: 13px;"><i class="fa-solid fa-rotate"></i> Conversations saved in Supabase</strong>
+                  <strong style="font-size: 14px;"><i class="fa-solid fa-rotate"></i> Conversations saved in Supabase</strong>
                   <button type="button" class="btn btn-primary btn-sm" id="btn-supabase-sync">Sync all data now</button>
                 </div>
                 <div id="supabase-sync-status" class="form-hint" style="margin-top: 8px; line-height: 1.8;">-</div>
@@ -1049,8 +1120,8 @@
             </div>
 
             <!-- Google Sheets CRM Settings -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between;">
+            <div class="glass-card" data-section="connect" data-conn="sheets">
+              <h4 class="card-heading card-heading-split">
                 <span><i class="fa-solid fa-table" style="color: var(--status-success-ink);"></i> Google Sheets (full sales details)</span>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-test-sheet-conn">Test &amp; prepare the sheet</button>
               </h4>
@@ -1068,20 +1139,20 @@
 
               <div class="form-group">
                 <label class="form-label">Service Account file (JSON)</label>
-                <textarea id="sheet-sa-json" class="form-control" rows="4" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; direction: ltr;" placeholder='{"type": "service_account", "client_email": "...", "private_key": "..."}'></textarea>
+                <textarea id="sheet-sa-json" class="form-control" rows="4" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; direction: ltr;" placeholder='{"type": "service_account", "client_email": "...", "private_key": "..."}'></textarea>
                 <span class="form-hint">Google Cloud → enable the Google Sheets API → Service Accounts → Keys → Add key → JSON, then paste the file content here.</span>
               </div>
 
               <div class="form-group sa-email-box" id="sheet-sa-email-box" style="display:none;">
-                <label class="form-label" style="font-size: 12px;">Share the sheet with this email as <b>Editor</b>:</label>
+                <label class="form-label" style="font-size: 13px;">Share the sheet with this email as <b>Editor</b>:</label>
                 <div style="display: flex; gap: 8px;">
-                  <input type="text" id="sheet-sa-email" class="form-control" style="font-size: 12px; direction: ltr;" readonly>
+                  <input type="text" id="sheet-sa-email" class="form-control" style="font-size: 13px; direction: ltr;" readonly>
                   <button type="button" class="btn btn-secondary btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('sheet-sa-email').value); showToast(window.atleadI18n?.lang === 'ar' ? 'تم نسخ الإيميل!' : 'Email copied!', 'info');">Copy</button>
                 </div>
               </div>
 
               <details style="margin-bottom: 12px;">
-                <summary style="cursor: pointer; font-size: 12.5px; color: var(--text-muted);">Alternative: Google Apps Script webhook</summary>
+                <summary style="cursor: pointer; font-size: 13px; color: var(--text-muted);">Alternative: Google Apps Script webhook</summary>
                 <div class="form-group" style="margin-top: 10px;">
                   <input type="text" id="sheet-webhook-url" class="form-control" placeholder="https://script.google.com/macros/s/.../exec" dir="ltr">
                   <span class="form-hint">Only used when there is no Service Account.</span>
@@ -1093,20 +1164,20 @@
                 <input type="text" id="google-form-url" class="form-control" dir="ltr" placeholder="https://docs.google.com/forms/d/e/.../viewform">
                 <span class="form-hint">Use the public responder link (not the edit link).</span>
               </div>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; margin-bottom: 10px;">
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 10px;">
                 <input type="checkbox" id="google-form-auto-sync" checked>
                 <span>Add customer data to the Google Form automatically</span>
               </label>
 
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
                 <input type="checkbox" id="sheet-auto-sync" checked>
                 <span>Update the customer row after every message</span>
               </label>
             </div>
 
             <!-- Email notifications -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between;">
+            <div class="glass-card" data-section="alerts">
+              <h4 class="card-heading card-heading-split">
                 <span><i class="fa-solid fa-envelope" style="color: var(--status-danger-ink);"></i> Email notifications for the sales team (Gmail)</span>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-test-email">Send test email</button>
               </h4>
@@ -1138,11 +1209,11 @@
               </div>
 
               <div style="display:flex; flex-direction:column; gap:10px;">
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
                   <input type="checkbox" id="notify-enabled" checked>
                   <span>Enable email notifications</span>
                 </label>
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
                   <input type="checkbox" id="notify-new-messages" checked>
                   <span>Tell me when a handed-off customer writes again</span>
                 </label>
@@ -1155,14 +1226,14 @@
               </div>
 
               <div style="margin-top: 14px;">
-                <label class="form-label" style="font-size: 12px;">Latest notifications</label>
+                <label class="form-label" style="font-size: 13px;">Latest notifications</label>
                 <div id="notify-log" class="notify-log">-</div>
               </div>
             </div>
 
             <!-- Sales team -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 12px;"><i class="fa-solid fa-users" style="color: var(--brand-violet);"></i> Sales team (lead distribution)</h4>
+            <div class="glass-card" data-section="team">
+              <h4 class="card-heading"><i class="fa-solid fa-users" style="color: var(--brand-violet);"></i> Sales team (lead distribution)</h4>
               <p class="form-hint" style="margin-bottom: 10px;">Each ready customer is assigned to the next person, who gets an email with the details.</p>
               <div id="team-list"></div>
               <div class="grid-2" style="margin-top: 10px;">
@@ -1175,17 +1246,17 @@
             </div>
 
             <!-- Business hours -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 12px;"><i class="fa-solid fa-clock" style="color: var(--status-info-ink);"></i> Working hours</h4>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;"><input type="checkbox" id="bh-enabled" checked><span><strong>Enable working hours</strong></span></label>
+            <div class="glass-card" data-section="team">
+              <h4 class="card-heading"><i class="fa-solid fa-clock" style="color: var(--status-info-ink);"></i> Working hours</h4>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;"><input type="checkbox" id="bh-enabled" checked><span><strong>Enable working hours</strong></span></label>
               <div style="display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0;">
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="bh-day" value="0"> Sunday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="bh-day" value="1"> Monday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="bh-day" value="2"> Tuesday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="bh-day" value="3"> Wednesday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="bh-day" value="4"> Thursday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="bh-day" value="5"> Friday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="bh-day" value="6"> Saturday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="bh-day" value="0"> Sunday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="bh-day" value="1"> Monday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="bh-day" value="2"> Tuesday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="bh-day" value="3"> Wednesday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="bh-day" value="4"> Thursday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="bh-day" value="5"> Friday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="bh-day" value="6"> Saturday</label>
               </div>
               <div class="grid-2">
                 <div class="form-group"><label class="form-label">From</label><input type="time" id="bh-start" class="form-control" value="09:00"></div>
@@ -1196,13 +1267,13 @@
                 <textarea id="bh-after-msg" class="form-control" rows="3"></textarea>
                 <span class="form-hint">{rep} = agent name, {time} = when they will reach out (e.g. "tomorrow at 09:00").</span>
               </div>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;"><input type="checkbox" id="bh-hold-emails"><span>Hold agent emails until the start of working hours</span></label>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;"><input type="checkbox" id="bh-hold-emails"><span>Hold agent emails until the start of working hours</span></label>
             </div>
 
             <!-- AI voice call (qualification before the engineer) -->
-            <div class="glass-card" id="ai-call-card">
-              <h4 style="margin-bottom: 12px;"><i class="fa-solid fa-phone-volume" style="color: var(--primary);"></i> AI voice call</h4>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;"><input type="checkbox" id="call-enabled"><span><strong>The bot offers interested customers a voice call with the AI before the engineer meeting</strong></span></label>
+            <div class="glass-card" data-section="bot" id="ai-call-card">
+              <h4 class="card-heading"><i class="fa-solid fa-phone-volume" style="color: var(--primary);"></i> AI voice call</h4>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;"><input type="checkbox" id="call-enabled"><span><strong>The bot offers interested customers a voice call with the AI before the engineer meeting</strong></span></label>
               <span class="form-hint" style="display: block; margin-top: 6px;">The bot sends a private call link on your site. The AI asks the customer by voice, books the engineer meeting if they are ready, and every detail is saved to Google Sheets.</span>
               <div class="form-group" style="margin-top: 12px;">
                 <label class="form-label">API Key (OpenRouter أو OpenAI للصوت)</label>
@@ -1228,12 +1299,12 @@
             </div>
 
             <!-- AI phone line (Twilio) -->
-            <div class="glass-card" id="phone-card">
-              <h4 style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between;">
+            <div class="glass-card" data-section="connect" data-conn="phone" id="phone-card">
+              <h4 class="card-heading card-heading-split">
                 <span><i class="fa-solid fa-phone" style="color: var(--primary);"></i> AI answering on your phone number</span>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-phone-connect">Connect and check</button>
               </h4>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;"><input type="checkbox" id="phone-enabled"><span><strong>The assistant answers calls and transfers to customer service on request</strong></span></label>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;"><input type="checkbox" id="phone-enabled"><span><strong>The assistant answers calls and transfers to customer service on request</strong></span></label>
               <span class="form-hint" style="display: block; margin-top: 6px;">Calls to your number are forwarded to a Twilio number. The assistant answers by voice from the company files, books the engineer meeting, and transfers the caller to your phone when they ask for a person. Every call is saved to customers and Google Sheets.</span>
               <div class="grid-2" style="margin-top: 12px;">
                 <div class="form-group"><label class="form-label">Twilio Account SID</label><input type="text" id="phone-sid" class="form-control" placeholder="AC..." dir="ltr"></div>
@@ -1256,17 +1327,17 @@
                 <div class="form-group"><label class="form-label">Assistant voice</label>
                   <select id="phone-voice" class="form-control"><option value="marin">Marin</option><option value="cedar">Cedar</option><option value="coral">Coral</option><option value="sage">Sage</option><option value="ash">Ash</option></select></div>
               </div>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;"><input type="checkbox" id="phone-announce" checked><span>The assistant tells callers the call is transcribed</span></label>
-              <div id="phone-result" style="margin-top: 10px; font-size: 12.5px;"></div>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;"><input type="checkbox" id="phone-announce" checked><span>The assistant tells callers the call is transcribed</span></label>
+              <div id="phone-result" style="margin-top: 10px; font-size: 13px;"></div>
             </div>
 
             <!-- Appointments (Google Calendar) -->
-            <div class="glass-card" id="calendar-card">
-              <h4 style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between;">
+            <div class="glass-card" data-section="connect" data-conn="calendar" id="calendar-card">
+              <h4 class="card-heading card-heading-split">
                 <span><i class="fa-solid fa-calendar-check" style="color: var(--primary);"></i> Appointments (Google Calendar)</span>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-calendar-test">Check calendar</button>
               </h4>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;"><input type="checkbox" id="cal-enabled"><span><strong>The bot books online consultations in the engineer's calendar</strong></span></label>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;"><input type="checkbox" id="cal-enabled"><span><strong>The bot books online consultations in the engineer's calendar</strong></span></label>
               <span class="form-hint" style="display: block; margin-top: 6px;">The bot only offers free times, checks the calendar before booking, and sends the customer the meeting link.</span>
               <div class="form-group" style="margin-top: 12px;">
                 <label class="form-label">Engineer's Gmail</label>
@@ -1293,15 +1364,15 @@
               <div class="form-hint" id="cal-share-hint" style="margin-bottom: 10px;">Alternative without sign-in: share the calendar with the service account from the Google Sheets card, with "Make changes to events".</div>
               <label class="form-label">Booking days</label>
               <div style="display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px;">
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="cal-day" value="0" checked> Sunday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="cal-day" value="1" checked> Monday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="cal-day" value="2" checked> Tuesday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="cal-day" value="3" checked> Wednesday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="cal-day" value="4" checked> Thursday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="cal-day" value="5" checked> Friday</label>
-                <label style="display: flex; align-items: center; gap: 4px; font-size: 12.5px;"><input type="checkbox" class="cal-day" value="6" checked> Saturday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="cal-day" value="0" checked> Sunday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="cal-day" value="1" checked> Monday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="cal-day" value="2" checked> Tuesday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="cal-day" value="3" checked> Wednesday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="cal-day" value="4" checked> Thursday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="cal-day" value="5" checked> Friday</label>
+                <label style="display: flex; align-items: center; gap: 4px; font-size: 13px;"><input type="checkbox" class="cal-day" value="6" checked> Saturday</label>
               </div>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; margin-bottom: 10px;"><input type="checkbox" id="cal-all-day"><span>Available 24 hours</span></label>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; margin-bottom: 10px;"><input type="checkbox" id="cal-all-day"><span>Available 24 hours</span></label>
               <div class="grid-2" id="cal-hours">
                 <div class="form-group"><label class="form-label">From</label><input type="time" id="cal-start" class="form-control" value="09:00"></div>
                 <div class="form-group"><label class="form-label">To</label><input type="time" id="cal-end" class="form-control" value="21:00"></div>
@@ -1319,16 +1390,16 @@
                 <div class="form-group"><label class="form-label">Fixed meeting link (optional)</label><input type="text" id="cal-link" class="form-control" placeholder="https://meet.google.com/..." dir="ltr"></div>
               </div>
               <span class="form-hint">A Google Meet link is created for each booking. If that is not available, the fixed link is sent.</span>
-              <div id="calendar-test-result" style="margin-top: 10px; font-size: 12.5px;"></div>
+              <div id="calendar-test-result" style="margin-top: 10px; font-size: 13px;"></div>
             </div>
 
             <!-- Follow-ups -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between;">
+            <div class="glass-card" data-section="bot">
+              <h4 class="card-heading card-heading-split">
                 <span><i class="fa-solid fa-paper-plane" style="color: var(--status-warning-ink);"></i> Follow up with silent customers</span>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-followup-preview">Who will get one?</button>
               </h4>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;"><input type="checkbox" id="fu-enabled" checked><span><strong>Send an automatic follow-up to interested customers who stopped replying</strong></span></label>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;"><input type="checkbox" id="fu-enabled" checked><span><strong>Send an automatic follow-up to interested customers who stopped replying</strong></span></label>
               <div class="grid-2" style="margin-top: 12px;">
                 <div class="form-group">
                   <label class="form-label">After the customer has been silent for</label>
@@ -1346,19 +1417,19 @@
                 <label class="form-label">Max follow-ups per customer</label>
                 <select id="fu-max" class="form-control"><option value="1">One message</option><option value="2">Two messages</option></select>
               </div>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;"><input type="checkbox" id="fu-use-ai" checked><span>The bot writes each follow-up from the customer's conversation (needs an AI key)</span></label>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;"><input type="checkbox" id="fu-use-ai" checked><span>The bot writes each follow-up from the customer's conversation (needs an AI key)</span></label>
               <div class="form-group" style="margin-top: 10px;">
                 <label class="form-label">Fallback follow-up text</label>
                 <textarea id="fu-template" class="form-control" rows="2"></textarea>
                 <span class="form-hint">{name} = customer name, {topic} = what they asked about. Messages are sent only during business hours, at most one per minute, and before the 24-hour reply window allowed by WhatsApp and Meta ends.</span>
               </div>
-              <div id="fu-preview" style="font-size: 12px;"></div>
+              <div id="fu-preview" style="font-size: 13px;"></div>
             </div>
 
             <!-- Daily report + backup -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 12px;"><i class="fa-solid fa-chart-line" style="color: var(--status-success-ink);"></i> Daily report &amp; backups</h4>
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;"><input type="checkbox" id="rep-enabled" checked><span><strong>Send a daily report to admin emails</strong></span></label>
+            <div class="glass-card" data-section="data">
+              <h4 class="card-heading"><i class="fa-solid fa-chart-line" style="color: var(--status-success-ink);"></i> Daily report &amp; backups</h4>
+              <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;"><input type="checkbox" id="rep-enabled" checked><span><strong>Send a daily report to admin emails</strong></span></label>
               <div class="grid-2" style="margin-top: 10px;">
                 <div class="form-group"><label class="form-label">Report time</label><input type="time" id="rep-time" class="form-control" value="20:00"></div>
                 <div class="form-group" style="display: flex; align-items: flex-end; gap: 8px;">
@@ -1367,7 +1438,7 @@
                 </div>
               </div>
               <div style="border-top: 1px solid var(--border-color); margin-top: 8px; padding-top: 12px;">
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;"><input type="checkbox" id="bk-enabled" checked><span><strong>Daily backup</strong> (3 AM)</span></label>
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;"><input type="checkbox" id="bk-enabled" checked><span><strong>Daily backup</strong> (3 AM)</span></label>
                 <div class="grid-2" style="margin-top: 10px;">
                   <div class="form-group">
                     <label class="form-label">Keep backups for</label>
@@ -1382,8 +1453,8 @@
             </div>
 
             <!-- AI & Voice Settings -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 16px;">
+            <div class="glass-card" data-section="connect" data-conn="ai">
+              <h4 class="card-heading">
                 <i class="fa-solid fa-microchip" style="color: var(--status-warning-ink);"></i>
                 AI
               </h4>
@@ -1408,11 +1479,11 @@
               </div>
 
               <div style="display: flex; gap: 16px; flex-wrap: wrap;">
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
                   <input type="checkbox" id="voice-transcription-enabled" checked>
                   <span>Reply to voice notes</span>
                 </label>
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
                   <input type="checkbox" id="image-understanding-enabled" checked>
                   <span>Understand images customers send (screenshots, products, documents...)</span>
                 </label>
@@ -1420,8 +1491,8 @@
             </div>
 
             <!-- Deal Closing & Handoff Rules -->
-            <div class="glass-card">
-              <h4 style="margin-bottom: 16px;">
+            <div class="glass-card" data-section="bot">
+              <h4 class="card-heading">
                 <i class="fa-solid fa-handshake" style="color: var(--status-danger-ink);"></i>
                 Handoff to staff
               </h4>
@@ -1451,6 +1522,8 @@
 
           </div>
         </form>
+        </div>
+        </div>
       </section>
 
     </main>
@@ -1545,10 +1618,10 @@
         <h3 style="font-size: 16px; color: var(--text-primary);"><i class="fa-brands fa-google" style="color: var(--status-success-ink); margin-inline-end: 6px;"></i> Google Sheets connection code</h3>
         <button class="btn btn-secondary btn-sm" onclick="document.getElementById('modal-script').style.display = 'none';">✕ Close</button>
       </div>
-      <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 12px;">
+      <p style="font-size: 14px; color: var(--text-secondary); margin-bottom: 12px;">
         Open your Google Sheet, then from the top menu click <strong>Extensions -&gt; Apps Script</strong>, paste this code and Deploy as a Web App:
       </p>
-      <textarea id="apps-script-code-box" class="form-control no-i18n" rows="14" readonly dir="ltr" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;"></textarea>
+      <textarea id="apps-script-code-box" class="form-control no-i18n" rows="14" readonly dir="ltr" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;"></textarea>
       <div style="margin-top: 14px; display: flex; justify-content: flex-end;">
         <button class="btn btn-primary" onclick="navigator.clipboard.writeText(document.getElementById('apps-script-code-box').value); showToast(window.atleadI18n?.lang === 'ar' ? 'تم نسخ الكود!' : 'Code copied!', 'success');">
           <i class="fa-solid fa-copy"></i> Copy code
@@ -1564,10 +1637,10 @@
         <h3 style="font-size: 16px; color: var(--text-primary);"><i class="fa-solid fa-database" style="color: var(--status-success-ink); margin-inline-end: 6px;"></i> Supabase SQL schema</h3>
         <button class="btn btn-secondary btn-sm" onclick="document.getElementById('modal-sql').style.display = 'none';">✕ Close</button>
       </div>
-      <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 12px;">
+      <p style="font-size: 14px; color: var(--text-secondary); margin-bottom: 12px;">
         Copy this query and run it in <strong>Supabase SQL Editor</strong> to create all required tables and indexes:
       </p>
-      <textarea id="sql-schema-code-box" class="form-control no-i18n" rows="14" readonly dir="ltr" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;"></textarea>
+      <textarea id="sql-schema-code-box" class="form-control no-i18n" rows="14" readonly dir="ltr" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px;"></textarea>
       <div style="margin-top: 14px; display: flex; justify-content: flex-end;">
         <button class="btn btn-primary" onclick="navigator.clipboard.writeText(document.getElementById('sql-schema-code-box').value); showToast(window.atleadI18n?.lang === 'ar' ? 'تم نسخ استعلام SQL!' : 'SQL query copied!', 'success');">
           <i class="fa-solid fa-copy"></i> Copy SQL
@@ -1582,7 +1655,7 @@
       <div class="sim-modal-head">
         <div>
           <h3 style="font-size: 16px; color: var(--text-primary); margin: 0;"><i class="fa-solid fa-flask" style="color: var(--primary); margin-inline-end: 6px;"></i> <span>Live Agent Simulator</span></h3>
-          <small style="color: var(--text-muted); font-size: 12px;">Test live AI responses, voice qualification links, agent tool trace, and human approval</small>
+          <small style="color: var(--text-muted); font-size: 13px;">Test live AI responses, voice qualification links, agent tool trace, and human approval</small>
         </div>
         <div style="display: flex; gap: 8px; align-items: center;">
           <button type="button" class="btn btn-secondary btn-sm" id="btn-sim-reset"><i class="fa-solid fa-rotate"></i> <span>New chat</span></button>
@@ -1624,7 +1697,7 @@
             </div>
           </div>
           <div id="sim-trace-list" class="sim-trace-list">
-            <span style="color: var(--text-muted); font-size: 12px;">No agent steps executed yet.</span>
+            <span style="color: var(--text-muted); font-size: 13px;">No agent steps executed yet.</span>
           </div>
         </aside>
       </div>
@@ -1633,6 +1706,7 @@
 
   <script src="i18n.js"></script>
   <script src="app.js"></script>
+  <script src="dashboard.js"></script>
   <script src="marketing.js"></script>
   <script src="reels.js"></script>
   <script src="forms-admin.js"></script>

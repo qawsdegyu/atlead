@@ -650,6 +650,26 @@ router.patch('/leads/:id', async (req, res) => {
   res.json({ success: true, message: 'تم تحديث حالة العميل' + (result.sync.success ? ' ومزامنتها مع الشيت' : ''), lead: result.lead });
 });
 
+// Payments received from a customer (JOD): the dashboard adds these up as income.
+router.post('/leads/:id/payments', async (req, res) => {
+  const amount = Math.round(Number(req.body.amount) * 1000) / 1000;
+  if (!(amount > 0 && amount <= 1e6)) return res.status(400).json({ success: false, message: 'اكتب مبلغ صحيح أكبر من صفر' });
+  const day = String(req.body.paid_at || '');
+  const at = new Date(`${day}T00:00:00Z`);
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(at.getTime()) && at.toISOString().startsWith(day);
+  // One spare day covers time zones ahead of the server.
+  if (!valid || at.getTime() > Date.now() + 864e5) return res.status(400).json({ success: false, message: 'اختار تاريخ دفع صحيح، مش بالمستقبل' });
+  const lead = await crmService.addPayment(req.params.id, { amount, paid_at: day });
+  if (!lead) return res.status(404).json({ success: false, message: 'العميل غير موجود' });
+  res.json({ success: true, message: 'انحفظت الدفعة', lead });
+});
+
+router.delete('/leads/:id/payments/:paymentId', async (req, res) => {
+  const lead = await crmService.removePayment(req.params.id, req.params.paymentId);
+  if (!lead) return res.status(404).json({ success: false, message: 'الدفعة غير موجودة' });
+  res.json({ success: true, message: 'انحذفت الدفعة', lead });
+});
+
 // --- COMMENTS ROUTES ---
 router.get('/comments', (req, res) => {
   const comments = storageService.getComments();

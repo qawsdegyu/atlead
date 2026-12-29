@@ -180,6 +180,7 @@ class CrmService {
       consultation_requested: !!(conv.consultation_requested || conv.consultation_booked),
       demo_requested: !!conv.demo_requested,
       notes: conv.notes || '',
+      ...(conv.payments ? { payments: conv.payments } : {}),
       message_count: msgs.length,
       last_customer_message: lastCustomer?.content || '',
       first_contact_at: conv.created_at || null
@@ -369,6 +370,30 @@ class CrmService {
     await supabaseService.saveLead(updated);
     const sync = await googleSheetsService.syncLead({ ...updated, _manual: true });
     return { lead: updated, sync };
+  }
+
+  // Money received from a customer. Kept on the conversation too: that copy is stored in Supabase.
+  async _savePayments(lead, payments) {
+    const updated = storageService.saveLead({ id: lead.id, payments });
+    if (lead.conversation_id && storageService.getConversationById(lead.conversation_id)) {
+      await supabaseService.saveConversation(storageService.saveConversation({ id: lead.conversation_id, payments }));
+    }
+    return updated;
+  }
+
+  async addPayment(leadId, { amount, paid_at }) {
+    const lead = storageService.getLeads().find(l => l.id === leadId);
+    if (!lead) return null;
+    const payment = { id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, amount, currency: 'JOD', paid_at };
+    const updated = await this._savePayments(lead, [...(lead.payments || []), payment]);
+    // Whoever paid has bought.
+    return lead.purchase_status === 'won' ? updated : (await this.setPurchaseStatus(leadId, 'won')).lead;
+  }
+
+  async removePayment(leadId, paymentId) {
+    const lead = storageService.getLeads().find(l => l.id === leadId);
+    if (!lead?.payments?.some(p => p.id === paymentId)) return null;
+    return this._savePayments(lead, lead.payments.filter(p => p.id !== paymentId));
   }
 }
 

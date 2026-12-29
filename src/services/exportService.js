@@ -27,7 +27,7 @@ const COLUMNS = {
     ['channel', 'القناة', 'Channel', 12], ['company_name', 'الشركة', 'Company', 18], ['business_type', 'النشاط', 'Business type', 18],
     ['lead_stage', 'المرحلة', 'Stage', 14], ['classification', 'التصنيف', 'Classification', 12], ['buying_probability', 'نسبة الشراء %', 'Buying probability %', 12],
     ['customer_requests', 'الطلبات', 'Requests', 40], ['identified_problem', 'المشكلة', 'Problem', 40], ['proposed_solution', 'الحل المقترح', 'Proposed solution', 40],
-    ['customer_summary', 'الملخص', 'Summary', 50], ['objections', 'الاعتراضات', 'Objections', 30], ['purchase', 'حالة الشراء', 'Purchase status', 16],
+    ['customer_summary', 'الملخص', 'Summary', 50], ['objections', 'الاعتراضات', 'Objections', 30], ['purchase', 'حالة الشراء', 'Purchase status', 16], ['paid', 'المدفوع (د.أ)', 'Paid (JOD)', 12],
     ['assigned_to_name', 'الموظف', 'Assigned to', 16], ['appointment', 'موعد الاستشارة', 'Consultation', 22], ['message_count', 'عدد الرسائل', 'Messages', 10],
     ['created_at', 'أول تواصل', 'First contact', 18], ['updated_at', 'آخر تحديث', 'Last update', 18]
   ],
@@ -82,6 +82,7 @@ function rows(kind, t) {
       return storageService.getLeads().map(l => ({
         ...l,
         purchase: t.purchase[l.purchase_status] || l.purchase_status || '',
+        paid: (l.payments || []).reduce((n, p) => n + p.amount, 0) || '',
         appointment: apptOf(byConv.get(l.conversation_id)),
         created_at: dt(l.first_contact_at || l.created_at), updated_at: dt(l.updated_at)
       }));

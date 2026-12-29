@@ -139,7 +139,7 @@
     renderSteps();
     const body = $('mk-wizard-body');
     if (!plan || plan.status === 'cancelled') {
-      body.innerHTML = `<div class="mk-empty"><i class="fa-solid fa-wand-magic-sparkles"></i>
+      body.innerHTML = `<div class="mk-empty"><i class="fa-solid fa-pen"></i>
         <p>${esc(plan ? tr('This post was cancelled.', 'تم إلغاء هذا المنشور.') : tr('No post in progress.', 'لا يوجد منشور قيد التحضير.'))} ${esc(tr('Press', 'اضغط'))} <b>${esc(tr('New post', 'منشور جديد'))}</b> ${esc(tr('and we will study the market and suggest 3 topics.', 'وسندرس السوق ونقترح عليك 3 مواضيع.'))}</p>
         <div class="mk-custom-topic"><input id="mk-custom-new" class="form-control" placeholder="${esc(tr('Or write your own topic and start right away...', 'أو اكتب موضوعاً من عندك وابدأ به مباشرة...'))}"><button class="btn btn-secondary" data-act="custom-new">${esc(tr('Start with my topic', 'ابدأ بموضوعي'))}</button></div></div>`;
       return;
@@ -179,7 +179,7 @@
           <div class="mk-studio-img"><img src="${esc(f.url)}" alt="">
             <span class="mk-image-meta no-i18n">${esc(f.style || '')}${f.engine && f.engine !== 'upload' ? ` · ${esc(f.engine)}` : ''}</span></div>
           <div class="mk-chat">
-            <div class="mk-chat-head"><b><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(tr('Edit this image', 'عدّل هذه الصورة'))}</b>
+            <div class="mk-chat-head"><b><i class="fa-solid fa-pen"></i> ${esc(tr('Edit this image', 'عدّل هذه الصورة'))}</b>
               <button class="btn btn-secondary btn-sm" data-act="close-studio" title="${esc(tr('Back to images', 'رجوع للصور'))}"><i class="fa-solid fa-xmark"></i></button></div>
             <div class="mk-chat-log" id="mk-image-log">${chat.length ? chat.map(c => c.role === 'user'
               ? `<div class="mk-msg me no-i18n bidi-text">${esc(c.text)}</div>`
@@ -225,7 +225,7 @@
               <div class="mk-hashtags no-i18n">${esc((c.hashtags || []).join(' '))}</div>
               <div class="mk-actions" style="margin-top:10px;">
                 <button class="btn btn-primary btn-sm" data-act="caption" data-i="${i}"><i class="fa-solid fa-check"></i> ${esc(tr('Choose this', 'اختر هذا'))}</button>
-                <button class="btn btn-secondary btn-sm" data-act="chat-caption" data-i="${i}"><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(tr('Edit with AI', 'عدّله بالذكاء الاصطناعي'))}</button>
+                <button class="btn btn-secondary btn-sm" data-act="chat-caption" data-i="${i}"><i class="fa-solid fa-pen"></i> ${esc(tr('Edit with AI', 'عدّله بالذكاء الاصطناعي'))}</button>
                 <button class="btn btn-secondary btn-sm" data-act="edit-caption" data-i="${i}"><i class="fa-solid fa-pen"></i> ${esc(tr('Edit by hand', 'عدّل يدوياً'))}</button>
               </div></div>
           </div>`).join('')}
@@ -237,7 +237,7 @@
         ${captionDraft ? `
         <div class="mk-studio mk-studio-caption" id="mk-caption-studio">
           <div class="mk-chat" style="flex:1;">
-            <div class="mk-chat-head"><b><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(tr('Edit the caption by chat', 'عدّل النص بالمحادثة'))}</b>
+            <div class="mk-chat-head"><b><i class="fa-solid fa-pen"></i> ${esc(tr('Edit the caption by chat', 'عدّل النص بالمحادثة'))}</b>
               <button class="btn btn-secondary btn-sm" data-act="close-caption-chat" title="${esc(tr('Close', 'إغلاق'))}"><i class="fa-solid fa-xmark"></i></button></div>
             <textarea id="mk-caption-draft" class="form-control mk-draft no-i18n" rows="8">${esc(captionDraft)}</textarea>
             <div class="mk-chat-log" id="mk-caption-log">${(plan.caption_chat || []).slice(-10).map(c => `<div class="mk-msg ${c.role === 'user' ? 'me' : 'ai'} no-i18n bidi-text">${esc(c.text)}</div>`).join('') || `<div class="mk-chat-empty">${esc(tr('Ask for any edit — "shorter", "more formal", "start with a question", "in Arabic/English".', 'اطلب أي تعديل — «أقصر»، «أكثر رسمية»، «أضف سؤالاً في البداية»، «بالإنجليزية».'))}</div>`}</div>
@@ -272,7 +272,7 @@
 
   function preview() {
     if (!plan.image) return '';
-    return `<div class="mk-preview"><div class="mk-preview-head"><span class="logo-badge" style="width:26px;height:26px;font-size:11px;">at</span> <b class="no-i18n">atlead</b></div>
+    return `<div class="mk-preview"><div class="mk-preview-head"><span class="logo-badge" style="width:26px;height:26px;font-size:13px;">at</span> <b class="no-i18n">atlead</b></div>
       <img src="${esc(plan.image.url)}" alt=""><div class="mk-preview-caption no-i18n bidi-text">${esc(plan.caption || '')}</div></div>`;
   }
 
@@ -408,7 +408,7 @@
     const ch = overview.channels || {};
     const pills = [
       overview.telegram.configured ? ['success', 'fa-brands fa-telegram', tr('Telegram connected', 'تليجرام مربوط')] : ['danger', 'fa-brands fa-telegram', tr('Telegram not connected', 'تليجرام غير مربوط')],
-      overview.ai_ready ? ['success', 'fa-solid fa-brain', tr('AI ready', 'AI جاهز')] : ['warning', 'fa-solid fa-brain', tr('No AI key', 'لا يوجد مفتاح AI')],
+      overview.ai_ready ? ['success', 'fa-solid fa-key', tr('AI ready', 'AI جاهز')] : ['warning', 'fa-solid fa-key', tr('No AI key', 'لا يوجد مفتاح AI')],
       ...Object.values(ch).filter(c => c.enabled).map(c => [c.ready ? 'success' : 'warning', 'fa-solid fa-share-nodes', `${c.label}: ${c.ready ? tr('ready to publish', 'جاهز للنشر') : tr('needs connecting', 'يحتاج إلى ربط')}`])
     ];
     const next = (overview.plans || []).filter(p => p.status === 'scheduled').sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0];
@@ -535,7 +535,7 @@
               <div class="mk-comp-cap no-i18n bidi-text">${esc(p.caption.slice(0, 220)) || `<i>${esc(tr('No caption', 'بدون نص'))}</i>`}</div>
               <div class="mk-comp-actions">
                 ${p.permalink ? `<a href="${esc(p.permalink)}" target="_blank" rel="noopener" class="mk-link">${esc(tr('Open', 'فتح'))}</a>` : ''}
-                <button class="btn btn-secondary btn-sm" data-inspire="${esc(p.caption.slice(0, 400))}"><i class="fa-solid fa-wand-magic-sparkles"></i> ${esc(tr('Create a better post on this topic', 'أنشئ منشوراً أفضل عن الموضوع نفسه'))}</button>
+                <button class="btn btn-secondary btn-sm" data-inspire="${esc(p.caption.slice(0, 400))}"><i class="fa-solid fa-pen"></i> ${esc(tr('Create a better post on this topic', 'أنشئ منشوراً أفضل عن الموضوع نفسه'))}</button>
               </div></div>`).join('')}</div>`).join('')}
       </div>
       <div class="grid-2">
